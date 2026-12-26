@@ -34,7 +34,18 @@ MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "c
             "defusing": -1, "defuse_secs_spare": -1,
             **DIRECTION}
 GRID = [dict(num_leaves=n, min_child_samples=m, learning_rate=0.08)
-        for n in (7, 15, 31) for m in (200, 1000)]
+        for n, m in ((15, 1000), (31, 1000), (63, 1000), (127, 1000))]
+MATCH_INPUTS = ["t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose", "t_money",
+                "ct_money", "t_equip", "ct_equip", "t_loss_streak", "ct_loss_streak"]
+COLUMNS = list(dict.fromkeys(["match_id", "map_id", "split", "round_num", "tick", "kind", "t_win", "t_match_win",
+                              *MATCH_INPUTS, *FEATURES]))
+LINEAR_ROWS = 600_000  # enough for the simple baseline, which would need several copies of the data
+
+
+def matrix(df: pl.DataFrame, cats: dict) -> np.ndarray:
+    """encode() in half the memory. The states are stored with this precision, so nothing is lost."""
+    step = 200_000
+    return np.concatenate([encode(df[i:i + step], cats).astype(np.float32) for i in range(0, max(len(df), 1), step)])
 
 
 def newest_matches(df: pl.DataFrame, share: float) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -153,9 +164,7 @@ def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, p: np.ndarray, p_te
     yt, w = t["t_match_win"].to_numpy().astype(float), weigh(t)
     br = model.branches(t)
     # A free-form model on the same information, to see whether the formula misses something.
-    cols = ["t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose", "t_money", "ct_money",
-            "t_equip", "ct_equip", "t_loss_streak", "ct_loss_streak"]
-    mat = lambda d, q: np.column_stack([d.select(cols).to_numpy(), q, model.predict(d, q)])
+    mat = lambda d, q: np.column_stack([d.select(MATCH_INPUTS).to_numpy(), q, model.predict(d, q)])
     ids = df["match_id"].to_numpy()
     free = dict(objective="binary", verbosity=-1, seed=7, num_leaves=7, min_child_samples=4000, learning_rate=0.03,
                 lambda_l2=20.0, num_threads=4)
@@ -214,7 +223,7 @@ def main() -> None:
     ap.add_argument("--data", type=Path, default=Path("data"))
     ap.add_argument("--reports", type=Path, default=Path("reports"))
     a = ap.parse_args()
-    df = pl.read_parquet(a.data / "states.parquet")
+    df = pl.read_parquet(a.data / "states.parquet", columns=COLUMNS)
     geo = Geometry.load(ASSETS / "geometry.parquet")
     train, test, earlier = (df.filter(pl.col("split") == s) for s in ("train", "newest", "test"))
     del df
@@ -223,8 +232,8 @@ def main() -> None:
     assert train["match_id"].cast(pl.Int64).max() < test["match_id"].cast(pl.Int64).min()
     assert not set(train["match_id"]) & set(earlier["match_id"])
     cats = {c: sorted(train[c].unique().to_list()) for c in CATEGORICAL}
-    xtr, ytr = encode(train, cats), train["t_win"].to_numpy().astype(float)
-    xte, yte = encode(test, cats), test["t_win"].to_numpy().astype(float)
+    xtr, ytr = matrix(train, cats), train["t_win"].to_numpy().astype(float)
+    xte, yte = matrix(test, cats), test["t_win"].to_numpy().astype(float)
 
     # Baseline 1: the map's T win rate, per round, from training data.
     rates = (train.unique(["map_id", "round_num"]).group_by("map_name")
@@ -236,8 +245,9 @@ def main() -> None:
     prep = ColumnTransformer([
         ("num", make_pipeline(SimpleImputer(), StandardScaler()), NUMERIC),
         ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL)])
+    some = train.sample(min(LINEAR_ROWS, len(train)), seed=7)
     logreg = make_pipeline(prep, LogisticRegression(max_iter=1000)).fit(
-        train.select(FEATURES).to_pandas(), ytr)
+        some.select(FEATURES).to_pandas(), some["t_win"].to_numpy().astype(float))
     p_lr = logreg.predict_proba(test.select(FEATURES).to_pandas())[:, 1]
 
     groups = train["match_id"].to_numpy()
@@ -251,8 +261,9 @@ def main() -> None:
 
     # Calibration check on the newest 15% of training matches, which this model has not seen.
     fit, held = newest_matches(train, 0.15)
-    early = lgb.train(params(best), dataset(encode(fit, cats), fit["t_win"].to_numpy()), best_rounds)
-    p_held = blend(early.predict(encode(held, cats)), Network.fit(fit, cats).logit(held))
+    del some
+    early = lgb.train(params(best), dataset(matrix(fit, cats), fit["t_win"].to_numpy()), best_rounds)
+    p_held = blend(early.predict(matrix(held, cats)), Network.fit(fit, cats).logit(held))
     y_held = held["t_win"].to_numpy().astype(float)
     ids = held["match_id"].to_numpy()
     p_cal = np.empty_like(p_held)
@@ -278,7 +289,7 @@ def main() -> None:
              "LightGBM alone": match_bootstrap(test, yte, p_trees, p)}
     y_old, old = earlier["t_win"].to_numpy().astype(float), {}
     if len(y_old):
-        t, z = booster.predict(encode(earlier, cats)), network.logit(earlier)
+        t, z = booster.predict(matrix(earlier, cats)), network.logit(earlier)
         old = {"LightGBM alone": scores(y_old, t), "Neural network alone": scores(y_old, sigmoid(z)),
                "LightGBM and network averaged (used)": scores(y_old, model.predict(earlier))}
     model.info["test"] = {k: round(v, 4) for k, v in res[USED].items()}
