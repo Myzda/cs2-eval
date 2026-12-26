@@ -20,9 +20,9 @@ Calibration matters more than ranking here, because WPA is a difference between 
 
 ## Three things that mattered
 
-**The data cut off winning kills.** In about 7% of rounds won by elimination, the last kill was missing. The dataset's round-end time was one tick before the deciding kill, and about three seconds early in the last round of each half. Moving the end to the deciding event fixed nearly all of them. Without it, the most valuable kill of those rounds would have gone to nobody.
+**The data cut off winning kills.** In a check of 25 maps, about 7% of rounds won by elimination were missing the last kill. The dataset's round-end time was one tick before the deciding kill, and about three seconds early in the last round of each half. Moving the end to the deciding event fixed nearly all of them. Without it, the most valuable kill of those rounds would have gone to nobody.
 
-**The model had to respect the game.** Boosted trees can learn from noise that losing a teammate helps. Constraints now stop more players, HP or equipment from lowering a side's chance. They also slightly improved cross-validated log loss, from 0.4574 to 0.4550.
+**The model had to respect the game.** Left alone, boosted trees could learn from noise that losing a teammate helps. Constraints now stop more players, HP or equipment from lowering a side's chance. They also slightly improved cross-validated log loss, from 0.4574 to 0.4550.
 
 **The books have to balance.** In every round, credited WPA plus the unattributed change equals the outcome minus the starting chance. The unattributed part is added up separately, not taken as the remainder, so a mistake would show.
 
