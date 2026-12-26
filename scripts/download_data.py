@@ -15,6 +15,7 @@ import shutil
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
@@ -163,7 +164,7 @@ def main() -> None:
             dem = tmp / f"{d['map_id']}.dem"
             row = dict.fromkeys(FIELDS, "") | d
             try:
-                with open_url(f"{HUB}/datasets/{d['repo']}/resolve/{SOURCES[d['repo']]}/{d['file']}") as r, \
+                with open_url(f"{HUB}/datasets/{d['repo']}/resolve/{SOURCES[d['repo']]}/{urllib.parse.quote(d['file'])}") as r, \
                         open(dem, "wb") as fh:
                     shutil.copyfileobj(r, fh, 1 << 20)
             except QuotaReached as e:
