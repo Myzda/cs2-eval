@@ -120,3 +120,10 @@ def test_labels_of_a_match(analysis):
     miss = p.filter(pl.col("label") == "miss")
     assert all(i in t for i, t in miss.select("player_id", "traders").iter_rows())
     assert p.filter(pl.col("label") == "blunder").height < p.height / 4
+
+
+def test_only_a_finished_defuse_is_labelled(analysis):
+    p = analysis.plays().join(analysis.events.select("event_id", "kind"), on="event_id")
+    assert not p.filter(pl.col("kind").is_in(["defuse_start", "defuse_stop", "damage"])).height
+    done = analysis.events.filter(pl.col("kind") == "defuse")["event_id"]
+    assert set(p.filter(pl.col("kind") == "defuse")["event_id"]) <= set(done)

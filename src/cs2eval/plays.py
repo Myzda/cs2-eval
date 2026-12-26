@@ -59,12 +59,20 @@ def plays(a: "Analysis") -> pl.DataFrame:
             if player and label:
                 rows.append((e["event_id"], e["round_num"], e["seconds"], player, names.get(player), side, label))
 
+        begun = None  # win chance of the CTs when the last defuse began
         for e in events:
             side = e["actor_side"]
             if e["kind"] == "kill" and (e["actor_id"] in (None, e["victim_id"]) or side is None):
                 continue  # fell, or died to an own grenade
             gain = e["delta_t"] if side == "T" else -e["delta_t"]
             before = e["wp_before"] if side == "T" else 1 - e["wp_before"]
+            if e["kind"] == "defuse_start":
+                begun = before
+                continue
+            if e["kind"] == "defuse_stop":
+                continue
+            if e["kind"] == "defuse":  # worth what it added since it began; an abandoned one earns nothing
+                gain, before = gain + before - (before if begun is None else begun), before if begun is None else begun
             if e["kind"] != "kill":
                 add(e, e["actor_id"], side, gain_label(gain, before))
                 continue
