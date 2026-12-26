@@ -10,6 +10,8 @@ from .tables import Match, drop_reason
 
 TICK_RATE = 64
 SNAPSHOT_EVERY = 32  # ticks, so twice a second
+DEFUSE_EVERY = 4     # ticks between looks at who is defusing
+MIN_DEFUSE = 32      # shorter attempts are taps on the bomb, not defuses
 SIDES = {2: "T", 3: "CT", "2": "T", "3": "CT", "T": "T", "CT": "CT",
          "TERRORIST": "T", "t": "T", "ct": "CT"}
 REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exploded": "exploded",
@@ -17,7 +19,7 @@ REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exp
            1: "exploded", 7: "defused", 8: "ct_elimination", 9: "t_elimination", 12: "time"}
 PLAYER_PROPS = ["X", "Y", "Z", "health", "armor_value", "has_helmet", "has_defuser",
                 "current_equip_value", "is_alive", "team_num", "team_rounds_total",
-                "team_clan_name", "inventory"]
+                "team_clan_name", "inventory", "last_place_name"]
 EVENTS = ["round_freeze_end", "round_end", "player_death", "player_hurt", "bomb_planted",
           "bomb_defused"]
 GRENADES = {"Smoke Grenade": "smokes", "Flashbang": "flashes", "High Explosive Grenade": "hes",
@@ -81,6 +83,27 @@ def _site(event: dict) -> str | None:
     return raw if raw in ("A", "B") else None
 
 
+def _defuse_attempts(parser, windows: list[tuple[int, int]]) -> list[dict]:
+    """When each defuse began and ended. Pro demos have no event for this, only a flag on the
+    player, so read the flag from the plant to the end of the round."""
+    ticks = [t for a, b in windows for t in range(a, b + 1, DEFUSE_EVERY)]
+    out, running = [], {}
+    if not ticks:
+        return out
+    df = parser.parse_ticks(["is_defusing", "X", "Y", "Z", "team_num"], ticks=ticks)
+    for p in _rows(df[df["is_defusing"].fillna(False).astype(bool)].sort_values("tick")):
+        d = running.get(p["steamid"])
+        if d and p["tick"] - d["stop"] <= DEFUSE_EVERY:
+            d["stop"] = p["tick"]
+        else:
+            running[p["steamid"]] = d = {
+                "start": p["tick"], "stop": p["tick"], "player_id": _id(p["steamid"]),
+                "player_name": p["name"], "player_side": _side(p["team_num"]),
+                "x": p["X"], "y": p["Y"], "z": p["Z"]}
+            out.append(d)
+    return [d for d in out if d["stop"] - d["start"] >= MIN_DEFUSE]
+
+
 def parse_dem(path: str | Path, parser=None) -> Match:
     """Parse a CS2 demo. `parser` can be injected for tests."""
     path = Path(path)
@@ -120,6 +143,9 @@ def parse_dem(path: str | Path, parser=None) -> Match:
         for p in _rows(parser.parse_ticks(PLAYER_PROPS, ticks=wanted)):
             if _side(p.get("team_num")):
                 snaps[p["tick"]].append(p)
+
+    attempts = _defuse_attempts(parser, [(p["tick"], end) for f, end, _ in spans
+                                         for p in plants if f <= p["tick"] <= end])
 
     rows: dict[str, list[dict]] = {k: [] for k in ("rounds", "kills", "damages", "bomb", "players")}
     dropped: Counter = Counter()
@@ -167,6 +193,13 @@ def parse_dem(path: str | Path, parser=None) -> Match:
                     "round_num": rn, "tick": b["tick"], "action": action, "site": r["site"],
                     **_person(b, "user", "player"),
                     **{a.lower(): _none(b.get(f"user_{a}")) for a in xyz}})
+        for a in (a for a in attempts if f <= a["start"] <= end):
+            who = {k: a[k] for k in ("player_id", "player_name", "player_side", "x", "y", "z")}
+            rows["bomb"].append({"round_num": rn, "tick": a["start"], "action": "defuse_start",
+                                 "site": r["site"], **who})
+            if not rd or a["stop"] < rd[0]["tick"] - 2 * DEFUSE_EVERY:
+                rows["bomb"].append({"round_num": rn, "tick": a["stop"] + DEFUSE_EVERY, "action": "defuse_stop",
+                                     "site": r["site"], **who})
         for t in [*range(f, end, SNAPSHOT_EVERY), end]:
             for p in snaps[t]:
                 hp = int(_none(p["health"]) or 0)
@@ -176,13 +209,14 @@ def parse_dem(path: str | Path, parser=None) -> Match:
                     "hp": hp, "armor": int(_none(p["armor_value"]) or 0),
                     "helmet": bool(_none(p["has_helmet"])), "defuser": bool(_none(p["has_defuser"])),
                     "equip": int(_none(p["current_equip_value"]) or 0),
-                    "x": p["X"], "y": p["Y"], "z": p["Z"], **_loadout(p.get("inventory"))})
+                    "x": p["X"], "y": p["Y"], "z": p["Z"], **_loadout(p.get("inventory")),
+                    "place": _none(p.get("last_place_name"))})
     meta = {"match_id": path.stem, "map_id": path.stem,
             "map_name": header.get("map_name", "unknown"), "date": None,
             "tick_rate": float(TICK_RATE), "event": None, "patch": header.get("patch_version"),
             "match_name": path.stem}
     if not rows["rounds"]:
-        raise ValueError(f"No complete 5v5 rounds found in {path.name} (dropped: {dict(dropped)})")
+        raise ValueError("no complete 5v5 rounds found. Only full 5v5 matches work, and the file must be complete")
     return Match.from_rows(meta, rows, dropped).without_uncounted_rounds()
 
 

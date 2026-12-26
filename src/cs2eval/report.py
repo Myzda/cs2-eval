@@ -45,6 +45,8 @@ def describe(e: dict) -> str:
     who = e["actor"] or "World"
     if e["kind"] == "plant":
         return f"{who} plants the bomb" + (f" at {e['site']}" if e["site"] else "")
+    if e["kind"] in ("defuse_start", "defuse_stop"):
+        return f"{who} {'starts' if e['kind'] == 'defuse_start' else 'stops'} defusing"
     if e["kind"] == "defuse":
         return f"{who} defuses the bomb"
     weapon = f" ({weapon_name(e['weapon'])}{', headshot' if e['headshot'] else ''})" if e["weapon"] else ""
@@ -87,7 +89,8 @@ def round_figure(a: Analysis, rn: int) -> go.Figure:
                     line=dict(color=INK, width=2), showlegend=False,
                     hovertemplate="%{x:.0f} s: T %{y:.0%}<extra></extra>")
     for kind, symbol, size, label in (("kill", "circle", 11, "kill"), ("damage", "circle-open", 6, "damage"),
-                                      ("plant", "diamond", 13, "plant"), ("defuse", "square", 12, "defuse")):
+                                      ("plant", "diamond", 13, "plant"),
+                                      ("defuse_start", "square-open", 10, "starts defuse"), ("defuse", "square", 12, "defuse")):
         for side in ("T", "CT"):
             s = [e for e in ev.iter_rows(named=True) if e["kind"] == kind
                  and (e["actor_side"] or e["victim_side"]) == side]

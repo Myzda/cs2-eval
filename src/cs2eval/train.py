@@ -25,7 +25,8 @@ NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 # More of these can only help the side that has them, so WP must not move the other way.
 # Without this, noise can make a kill look bad for the killer.
 _GOOD = ["alive", "hp", "armor", "equip", "helmets", *LOADOUT]
-MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "ct_defusers": -1}
+MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "ct_defusers": -1,
+            "defusing": -1, "defuse_secs_spare": -1}
 GRID = [dict(num_leaves=n, min_child_samples=m, learning_rate=0.08)
         for n in (7, 15, 31) for m in (200, 1000)]
 

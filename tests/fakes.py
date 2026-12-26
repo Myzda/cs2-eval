@@ -34,7 +34,7 @@ def snapshot(rn, tick, dead=(), hp=None):
              "helmet": True, "defuser": s == "CT" and i == 0, "equip": 4000,
              "x": 100.0 * i, "y": 300.0 if s == "T" else 400.0, "z": 0.0, "smokes": 1, "flashes": 2,
              "hes": 0, "fires": 1, "primary": "awp" if i == 0 else "rifle",
-             "has_bomb": s == "T" and i == 1 and p not in dead}
+             "has_bomb": s == "T" and i == 1 and p not in dead, "place": "Middle"}
             for s, ids in (("T", T_IDS), ("CT", CT_IDS)) for i, p in enumerate(ids)]
 
 
@@ -117,6 +117,7 @@ class FakeDemoParser:
                                  "is_alive": alive, "team_num": team,
                                  "team_rounds_total": int(team == 2 and t >= 3000),
                                  "team_clan_name": "Reds" if team == 2 else "Blues",
-                                 "inventory": ["Knife", "AK-47", "Smoke Grenade", "Flashbang", "Flashbang"]
+                                 "is_defusing": p == CT_IDS[3] and 5680 <= t < 6000,
+                                 "last_place_name": "BombsiteB", "inventory": ["Knife", "AK-47", "Smoke Grenade", "Flashbang", "Flashbang"]
                                  + (["C4 Explosive"] if p == T_IDS[2] else [])})
         return pd.DataFrame(rows)

@@ -52,7 +52,8 @@ def test_cs2_adapter():
     first = m.players.row(0, named=True)
     assert (first["smokes"], first["flashes"], first["fires"], first["primary"]) == (1, 2, 0, "rifle")
     assert m.players.filter("has_bomb")["player_id"].n_unique() == 1
-    assert m.bomb["action"].to_list() == ["plant", "defuse"]
+    assert m.bomb["action"].to_list() == ["plant", "defuse_start", "defuse"]
+    assert m.bomb["tick"].to_list() == [4000, 5680, 6000]
 
 
 def test_cs2_demo_runs_through_the_whole_pipeline(model):

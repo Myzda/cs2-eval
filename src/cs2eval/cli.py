@@ -1,4 +1,4 @@
-"""Command line: cs2eval analyze match.dem"""
+"""Command line: cs2eval serve | replay match.dem | analyze match.dem"""
 
 from __future__ import annotations
 
@@ -19,10 +19,36 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("demo", type=Path, help="CS2 .dem file, or a folder of parsed tables")
     an.add_argument("-o", "--out", type=Path, help="HTML file (default: reports/html/<name>.html)")
     an.add_argument("--markdown", type=Path, help="also write a Markdown version here")
+    rp = sub.add_parser("replay", help="write a 2D replay with an eval bar as one HTML file")
+    rp.add_argument("demo", type=Path, help="CS2 .dem file")
+    rp.add_argument("-o", "--out", type=Path, help="HTML file (default: reports/html/<name>-replay.html)")
+    sv = sub.add_parser("serve", help="open the website where you can upload demos")
+    sv.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to let other computers connect")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--keep-hours", type=float, default=24, help="delete uploaded matches after this long")
+    sv.add_argument("--no-browser", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd == "serve":
+        from .server import run
+        run(a.host, a.port, a.keep_hours, not a.no_browser)
+        return 0
     if not a.demo.exists():
         print(f"File not found: {a.demo}", file=sys.stderr)
         return 2
+    if a.cmd == "replay":
+        from .replay import from_demo, pack, standalone
+        try:
+            if a.demo.suffix != ".dem":
+                raise ValueError("a replay needs the original .dem file")
+            page = standalone(pack(from_demo(a.demo)))
+        except ValueError as e:
+            print(f"Could not read {a.demo.name}: {e}", file=sys.stderr)
+            return 1
+        out = a.out or Path("reports/html") / f"{a.demo.stem}-replay.html"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(page, encoding="utf-8")
+        print(f"Replay: {out}")
+        return 0
     try:
         result = analyze(load_match(a.demo), WinProbModel.load())
     except ValueError as e:

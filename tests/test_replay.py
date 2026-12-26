@@ -1,0 +1,110 @@
+"""The 2D replay and the upload site, without a real demo file."""
+
+import base64
+import bz2
+import gzip
+import json
+import time
+
+import numpy as np
+import polars as pl
+import pytest
+from starlette.testclient import TestClient
+
+from cs2eval import mapdraw, server
+from cs2eval.replay import _changes, _pack, standalone
+
+
+@pytest.fixture(scope="module")
+def replay():
+    return json.loads(gzip.decompress(server.SAMPLE.read_bytes()))
+
+
+def unpack(text, rows=4):
+    return np.frombuffer(base64.b64decode(text), "<i2").reshape(rows, -1).cumsum(axis=1)
+
+
+def test_positions_survive_packing():
+    a = np.array([[-3200.4, -3100, 5], [1, 2, 3], [11700, 11710, 11690], [350, 361, 370]])
+    assert unpack(_pack(a)).tolist() == np.round(a).astype(int).tolist()
+    assert _changes([100, 100, 40, 40, 0]) == [[0, 100], [2, 40], [4, 0]]
+
+
+def test_sample_replay_is_complete(replay, match):
+    assert len(replay["rounds"]) == match.rounds.height == 23
+    for r in replay["rounds"]:
+        assert len(r["players"]) == 10 and r["bomb"]
+        t = [p[0] for p in r["curve"]]
+        assert t == sorted(t) and t[-1] == pytest.approx(r["seconds"], abs=0.1)
+        assert r["curve"][-1][1] == (1 if r["winner"] == "T" else 0)
+        assert max(b - a for a, b in zip(t, t[1:])) <= 0.51  # smooth enough for a live bar
+        for p in r["players"]:
+            assert unpack(p["pos"]).shape[1] == p["n"] <= r["frames"]
+
+
+def test_deaths_match_kills(replay):
+    for r in replay["rounds"]:
+        dead = {p["i"]: p["n"] / replay["fps"] for p in r["players"] if p["n"] < r["frames"]}
+        for e in r["events"]:
+            if e["kind"] == "kill" and e["t"] < r["seconds"] - 0.5:
+                assert dead[e["victim"]] == pytest.approx(e["t"], abs=0.3)
+
+
+def test_unknown_map_is_drawn_from_the_match(match):
+    d = mapdraw.map_for("de_neverseen", match.players)
+    assert d["split"] is None and d["floors"][0]["image"].startswith("data:image/png;base64,")
+    f = d["floors"][0]
+    p = match.players.filter("alive")
+    assert f["x"] < p["x"].min() and f["y"] > p["y"].max() and f["x"] + f["w"] > p["x"].max()
+    assert {"A", "B"} <= {q[0] for q in f["labels"]}
+
+
+def test_floors_are_split():
+    v = pl.DataFrame({"px": [i % 30 for i in range(1800)], "py": [i // 60 for i in range(1800)],
+                      "pz": [-20 if i % 2 else 0 for i in range(1800)], "place": ["Ramp"] * 1800, "n": [1] * 1800})
+    assert len(mapdraw.draw("de_nuke", v)["floors"]) == 2 and len(mapdraw.draw("de_dust2", v)["floors"]) == 1
+    assert mapdraw._label("TopofMid") == "Top of Mid" and mapdraw._label("CTSpawn") == "CT Spawn"
+
+
+def test_single_file_replay():
+    page = standalone(server.SAMPLE.read_bytes())
+    assert "/*REPLAY*/null" not in page and len(page) > 100_000
+
+
+def test_unpack_checks_files(tmp_path):
+    f, demo = tmp_path / "a.dem", server.DEMO_MAGIC + b"x" * 5000
+    for blob in (demo, gzip.compress(demo), bz2.compress(demo), bz2.compress(demo[:900]) + bz2.compress(demo[900:]), server.zstandard.compress(demo)):
+        f.write_bytes(blob)
+        server.unpack(f)
+        assert f.read_bytes() == demo
+    for blob, why in ((b"HL2DEMO\0", "CS:GO"), (b"hello", "not a CS2 demo"),
+                      (gzip.compress(demo)[:40], "damaged"), (b"\x1f\x8bjunkjunk", "damaged")):
+        f.write_bytes(blob)
+        with pytest.raises(server.BadUpload, match=why):
+            server.unpack(f)
+    f.write_bytes(gzip.compress(server.DEMO_MAGIC + bytes(3_000_000)))  # small file, large content
+    with pytest.raises(server.BadUpload, match="too large"):
+        server.unpack(f, limit=1_000_000)
+    assert [p.name for p in tmp_path.iterdir()] == ["a.dem"]
+
+
+def test_site():
+    with TestClient(server.create_app(max_bytes=20_000)) as web:
+        assert "Choose a demo" in web.get("/").text
+        assert web.get("/r/sample/").status_code == 200
+        assert web.get("/r/sample/data").content == server.SAMPLE.read_bytes()
+        assert "attachment" in web.get("/r/sample/replay.html").headers["content-disposition"]
+        assert web.get("/r/nope/data").status_code == web.get("/api/demos/nope").status_code == 404
+        assert web.post("/api/demos", content=b"x" * 30_000).status_code == 413
+        assert web.post("/api/demos", content=iter([b"x" * 15_000] * 2)).status_code == 413
+        assert web.post("/api/demos", content=b"x", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+        r = web.post("/api/demos?name=a.dem", content=b"not a demo")
+        assert r.status_code == 202
+        for _ in range(200):
+            job = web.get("/api/demos/" + r.json()["id"]).json()
+            if job["status"] != "waiting":
+                break
+            time.sleep(0.1)
+        assert job["status"] == "failed" and "not a CS2 demo" in job["error"]
+        assert web.get(f"/r/{r.json()['id']}/data").status_code == 404
+        assert not list(web.app.state.jobs.folder.iterdir())  # nothing is left behind

@@ -76,6 +76,20 @@ def test_bomb_follows_the_carrier_and_drops():
     assert s.after["bomb_dist_a"] == pytest.approx(math.dist((100, 300), (0, 0)))
 
 
+def test_defuse_in_progress():
+    slow, kit = CT_IDS[1], CT_IDS[0]  # only the first CT has a kit
+    s = steps(tiny_match(bomb=[bomb(640, "plant", T_IDS[0]), bomb(1280, "defuse_start", slow),
+                               bomb(1408, "defuse_stop", slow), bomb(1920, "defuse_start", kit)],
+                         kills=[kill(1, 2048, T_IDS[0], kit)]))
+    by = {(x.kind, x.tick): x.after for x in s}
+    f = by["defuse_start", 1280]  # 10 s after the plant, 10 s needed: 20 s to spare
+    assert (f["defusing"], f["defuse_secs_left"], f["defuse_secs_spare"]) == (1, 10, 20)
+    assert by["time", 1344]["defuse_secs_left"] == 9 and by["time", 1344]["defuse_secs_spare"] == 20
+    assert by["defuse_stop", 1408]["defusing"] == 0
+    assert by["defuse_start", 1920]["defuse_secs_left"] == 5
+    assert by["kill", 2048]["defusing"] == 0  # a dead defuser stops defusing
+
+
 def test_plant_without_a_callout_uses_the_closest_site():
     s = steps(tiny_match(bomb=[bomb(640, "plant", T_IDS[0], site=None)]))
     assert next(x for x in s if x.kind == "plant").after["bomb_site"] == "A"

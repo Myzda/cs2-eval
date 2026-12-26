@@ -32,7 +32,7 @@ SCHEMAS: dict[str, dict[str, type]] = {
         "victim_id": ID, "victim_name": STR, "victim_side": STR,
         "hp": INT, "armor": INT, "weapon": STR,
     },
-    "bomb": {
+    "bomb": {  # action: plant | defuse_start | defuse_stop | defuse
         "round_num": INT, "tick": INT, "action": STR, "site": STR,
         "player_id": ID, "player_name": STR, "player_side": STR,
         "x": FLT, "y": FLT, "z": FLT,
@@ -41,7 +41,7 @@ SCHEMAS: dict[str, dict[str, type]] = {
         "round_num": INT, "tick": INT, "player_id": ID, "name": STR, "side": STR,
         "alive": BOOL, "hp": INT, "armor": INT, "helmet": BOOL, "defuser": BOOL,
         "equip": INT, "x": FLT, "y": FLT, "z": FLT, "smokes": INT, "flashes": INT, "hes": INT,
-        "fires": INT, "primary": STR, "has_bomb": BOOL,
+        "fires": INT, "primary": STR, "has_bomb": BOOL, "place": STR,
     },
 }
 

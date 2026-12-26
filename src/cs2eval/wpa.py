@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import polars as pl
 
 from .model import WinProbModel
-from .state import FEATURES, replay
+from .state import BOMB_KINDS, FEATURES, SAMPLE_SECONDS, replay
 from .tables import Match
 
 BLUNDER_WP = 0.6  # a side this likely to win that then loses a big swing has blundered
@@ -91,9 +91,10 @@ class Analysis:
 def _credits(kind: str, e: dict, delta_t: float, damage_by: dict | None, info: dict) -> list[tuple]:
     """(player_id, role, acting, value) rows. Acting values, turned to the T view, sum to delta_t."""
     own = lambda side: delta_t if side == "T" else -delta_t
-    if kind in ("plant", "defuse"):
+    if kind in BOMB_KINDS:
         side = e["player_side"] or ("T" if kind == "plant" else "CT")
-        return [(e["player_id"], kind, True, own(side))]
+        # Starting, giving up and finishing a defuse all count towards the defuse.
+        return [(e["player_id"], "plant" if kind == "plant" else "defuse", True, own(side))]
     a, v, vs = e["attacker_id"], e["victim_id"], e["victim_side"]
     if a is None or a == v or e["attacker_side"] is None:  # fall damage, own grenade
         return [(v, "self", True, own(vs))]
@@ -114,8 +115,9 @@ def _credits(kind: str, e: dict, delta_t: float, damage_by: dict | None, info: d
     return rows + [(p, "kill" if p == a else "damage_assist", True, gain * s) for p, s in share.items()]
 
 
-def analyze(match: Match, model: WinProbModel) -> Analysis:
-    replayed = list(replay(match, model.geo))
+def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) -> Analysis:
+    """`every`: seconds between points of the WP curve when nothing happens."""
+    replayed = list(replay(match, model.geo, every))
     # Predict every state in one batch, then fill in the ones decided by the rules.
     states, fixed = [], []
     for _, steps in replayed:
@@ -148,7 +150,7 @@ def analyze(match: Match, model: WinProbModel) -> Analysis:
             before, after, e = next(wp), next(wp), s.event
             delta = after - before
             curve += [(rn, sec, before), (rn, sec, after)]
-            bomb = s.kind in ("plant", "defuse")
+            bomb = s.kind in BOMB_KINDS
             who = "player" if bomb else "attacker"
             events.append({
                 "round_num": rn, "event_id": eid, "tick": s.tick, "seconds": sec, "kind": s.kind,
