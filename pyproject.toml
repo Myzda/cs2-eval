@@ -29,6 +29,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "httpx2==2.18.2"]
+train = ["torch==2.16.0"]
 
 [project.scripts]
 cs2eval = "cs2eval.cli:main"

@@ -1,4 +1,4 @@
-"""The shipped win-probability model: LightGBM plus optional Platt scaling."""
+"""The shipped win-probability model: LightGBM averaged with a small neural network."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import numpy as np
 import polars as pl
 
 from .geometry import Geometry
+from .network import Network
 from .state import FEATURES
 
 ASSETS = Path(__file__).parent / "assets"
@@ -23,6 +24,10 @@ def logit(p):
 
 def sigmoid(z):
     return 1 / (1 + np.exp(-z))
+
+
+def blend(p_trees: np.ndarray, network_logit: np.ndarray) -> np.ndarray:
+    return sigmoid((logit(p_trees) + network_logit) / 2)
 
 
 def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
@@ -39,9 +44,11 @@ def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
 
 class WinProbModel:
     def __init__(self, booster: lgb.Booster, categories: dict, geo: Geometry,
-                 platt: tuple[float, float] | None = None, info: dict | None = None, match=None):
+                 platt: tuple[float, float] | None = None, info: dict | None = None, match=None,
+                 network: Network | None = None):
         self.booster, self.categories, self.geo = booster, categories, geo
         self.platt, self.info = platt, info or {}
+        self.network = network
         self.match = match  # chance to win the map, see matchwin.py
 
     def predict(self, df: pl.DataFrame) -> np.ndarray:
@@ -49,6 +56,8 @@ class WinProbModel:
         if df.height == 0:
             return np.empty(0)
         p = self.booster.predict(encode(df, self.categories))
+        if self.network:
+            p = blend(p, self.network.logit(df))
         if self.platt:
             p = sigmoid(self.platt[0] * logit(p) + self.platt[1])
         return p
@@ -56,6 +65,8 @@ class WinProbModel:
     def save(self, folder: Path = ASSETS) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         self.booster.save_model(str(folder / "wp_model.txt"))
+        if self.network:
+            self.network.save(folder / "network.npz")
         (folder / "wp_model.json").write_text(json.dumps({
             "features": FEATURES, "categories": self.categories, "platt": self.platt, "info": self.info}, indent=1))
 
@@ -66,5 +77,7 @@ class WinProbModel:
             raise ValueError("The saved model uses different features: run python -m cs2eval.train")
         from .matchwin import MatchModel
         match = MatchModel.load(folder) if (folder / "match_model.json").exists() else None
+        net = folder / "network.npz"
         return cls(lgb.Booster(model_file=str(folder / "wp_model.txt")), meta["categories"],
-                   Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"], match)
+                   Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"], match,
+                   Network.load(net, meta["categories"]) if net.exists() else None)

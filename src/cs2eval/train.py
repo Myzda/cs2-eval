@@ -20,9 +20,12 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from .context import DIRECTION
 from .geometry import Geometry
 from .matchwin import MatchModel
-from .model import ASSETS, CATEGORICAL, WinProbModel, encode, logit, sigmoid
+from .model import ASSETS, CATEGORICAL, WinProbModel, blend, encode, logit, sigmoid
+from .network import Network
 from .state import FEATURES, LOADOUT
 
+USED = "LightGBM and network averaged (used)"
+NETWORKS = 3  # networks averaged in the shipped model
 NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 # More of these can only help the side that has them, so WP must not move the other way.
 # Without this, noise can make a kill look bad for the killer.
@@ -116,15 +119,24 @@ def calibration_plot(y, preds: dict, path: Path) -> None:
     fig.write_image(path, scale=2)
 
 
-def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, x, cfg: dict, trees: int, p_test: np.ndarray,
+def out_of_fold(train: pl.DataFrame, x, cats: dict, cfg: dict, trees: int) -> tuple[np.ndarray, np.ndarray]:
+    """Trees' predictions and the network's log odds for every training state, from models that
+    did not see the match."""
+    y = train["t_win"].to_numpy().astype(float)
+    folds = list(GroupKFold(5, shuffle=True, random_state=7).split(x, y, train["match_id"].to_numpy()))
+    p, z = np.empty(len(y)), np.empty(len(y))
+    for tr, va in folds:
+        p[va] = lgb.train(params(cfg), dataset(x[tr], y[tr]), trees).predict(x[va])
+    for (_, va), net in zip(folds, Network.fit_many([train[tr] for tr, _ in folds], cats)):
+        z[va] = net.logit(train[va])
+    return p, z
+
+
+def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, p: np.ndarray, p_test: np.ndarray,
                     report: Path) -> MatchModel:
     """Fit the map-winning model on training matches and write reports/match_model.md.
 
-    It learns from round predictions made by models that did not see the match."""
-    y, groups = train["t_win"].to_numpy().astype(float), train["match_id"].to_numpy()
-    p = np.empty(train.height)
-    for tr, va in GroupKFold(5, shuffle=True, random_state=7).split(x, y, groups):
-        p[va] = lgb.train(params(cfg), dataset(x[tr], y[tr]), trees).predict(x[va])
+    p: round predictions for the training states, made by models that did not see the match."""
     known = train["t_match_win"].is_not_null().to_numpy()
     df, p = train.filter(known), p[known]
     won = df["t_match_win"].to_numpy().astype(float)
@@ -236,7 +248,8 @@ def main() -> None:
     # Calibration check on the newest 15% of training matches, which this model has not seen.
     fit, held = newest_matches(train, 0.15)
     early = lgb.train(params(best), dataset(encode(fit, cats), fit["t_win"].to_numpy()), best_rounds)
-    p_held, y_held = early.predict(encode(held, cats)), held["t_win"].to_numpy().astype(float)
+    p_held = blend(early.predict(encode(held, cats)), Network.fit(fit, cats).logit(held))
+    y_held = held["t_win"].to_numpy().astype(float)
     ids = held["match_id"].to_numpy()
     p_cal = np.empty_like(p_held)
     for tr, va in GroupKFold(5, shuffle=True, random_state=7).split(p_held, y_held, ids):
@@ -244,27 +257,31 @@ def main() -> None:
         p_cal[va] = sigmoid(k * logit(p_held[va]) + b)
     raw_ll, cal_ll = log_loss(y_held, p_held), log_loss(y_held, p_cal)
     use_platt = cal_ll < raw_ll - 0.0005
-    if use_platt:
-        booster, platt = early, fit_platt(p_held, y_held)
-    else:
-        booster, platt = lgb.train(params(best), dataset(xtr, ytr), best_rounds), None
+    platt = fit_platt(p_held, y_held) if use_platt else None
+    booster = lgb.train(params(best), dataset(xtr, ytr), best_rounds)
+    network = Network.fit(train, cats, seeds=NETWORKS)
 
     model = WinProbModel(booster, cats, geo, platt, {
         "trained_on": "professional CS2 matches", "train_matches": train["match_id"].n_unique(),
         "train_maps": train["map_id"].n_unique(), "test_from": test["match_id"].min(),
-        "params": best, "trees": best_rounds})
-    p = model.predict(test)
+        "params": best, "trees": best_rounds, "networks": NETWORKS}, network=network)
+    p, p_trees, p_net = model.predict(test), booster.predict(xte), sigmoid(network.logit(test))
     res = {"Map T win rate": scores(yte, p_map), "Logistic regression": scores(yte, p_lr),
-           "LightGBM": scores(yte, p)}
+           "LightGBM alone": scores(yte, p_trees), "Neural network alone": scores(yte, p_net),
+           "LightGBM and network averaged (used)": scores(yte, p)}
     diffs = {"map T win rate": match_bootstrap(test, yte, p_map, p),
-             "logistic regression": match_bootstrap(test, yte, p_lr, p)}
-    model.info["test"] = {k: round(v, 4) for k, v in res["LightGBM"].items()}
+             "logistic regression": match_bootstrap(test, yte, p_lr, p),
+             "LightGBM alone": match_bootstrap(test, yte, p_trees, p)}
+    model.info["test"] = {k: round(v, 4) for k, v in res[USED].items()}
     model.save(ASSETS)
-    fit_match_model(train, test, xtr, best, best_rounds, p, a.reports / "match_model.md").save(ASSETS)
-    calibration_plot(yte, {"LightGBM": p, "logistic regression": p_lr},
+    t_cv, z_cv = out_of_fold(train, xtr, cats, best, best_rounds)
+    b_cv = blend(t_cv, z_cv)
+    cv_gain = match_bootstrap(train, ytr, t_cv, b_cv)["log_loss"]
+    fit_match_model(train, test, b_cv, p, a.reports / "match_model.md").save(ASSETS)
+    calibration_plot(yte, {"model": p, "logistic regression": p_lr},
                      a.reports / "figures/calibration.png")
 
-    beats = all(res["LightGBM"][m] < res[b][m] for m in ("log_loss", "brier")
+    beats = all(res[USED][m] < res[b][m] for m in ("log_loss", "brier")
                 for b in ("Map T win rate", "Logistic regression"))
     n = lambda d: (f"{d['match_id'].n_unique()} matches, {d['map_id'].n_unique()} maps, "
                    f"{d.unique(['map_id', 'round_num']).height:,} rounds, {d.height:,} states, "
@@ -279,9 +296,9 @@ def main() -> None:
     out += ["", "Lower is better except for AUC. Calibration error is the average gap between "
             "predicted and actual win rate over 20 bins.", "",
             f"**Main model beats both baselines on log loss and Brier score: {'yes' if beats else 'NO'}.**",
-            "", "LightGBM minus baseline, with 95% intervals from resampling whole test matches "
-            "(negative means LightGBM is better):", "",
-            "| Baseline | Log loss | Brier |", "|---|---|---|"]
+            "", "Used model minus the other, with 95% intervals from resampling whole test matches "
+            "(negative means the used model is better):", "",
+            "| Compared with | Log loss | Brier |", "|---|---|---|"]
     f = lambda t: f"{t[0]:+.4f} [{t[1]:+.4f}, {t[2]:+.4f}]"
     out += [f"| {k} | {f(v['log_loss'])} | {f(v['brier'])} |" for k, v in diffs.items()]
     out += ["", "## Calibration", "", "![Calibration](figures/calibration.png)", "",
@@ -290,28 +307,32 @@ def main() -> None:
             + ("Platt scaling is used." if use_platt else
                "That is not a useful gain, so no calibration step is used and the final model is "
                "refitted on all training matches."),
-            "", "## Tuning", "", "Four-fold cross-validation on the training set, grouped by match.", "",
+            "", "## The neural network", "",
+            f"Averaging LightGBM with a small neural network was decided on training matches only, by five-fold "
+            f"cross-validation: log loss {log_loss(ytr, t_cv):.4f} for LightGBM, {log_loss(ytr, sigmoid(z_cv)):.4f} for the "
+            f"network and {log_loss(ytr, b_cv):.4f} for the average. That is {f(cv_gain)} against LightGBM.",
+            "", "## Tuning LightGBM", "", "Four-fold cross-validation on the training set, grouped by match.", "",
             "| Leaves | Min rows per leaf | Trees | CV log loss |", "|---:|---:|---:|---:|"]
     out += [f"| {c['num_leaves']} | {c['min_child_samples']} | {r} | {l:.4f}"
             f"{' (chosen)' if c is best else ''} |" for l, r, c in cv]
     out += ["", "Monotone constraints keep alive players, HP, armor, equipment, helmets, defusers and grenades "
             f"from ever hurting the side that has them. CV log loss is {best_loss:.4f} with them and "
             f"{free_loss:.4f} without.", "", "## Test log loss by map", "",
-            "| Map | States | LightGBM | Logistic regression | Map T win rate |", "|---|---:|---:|---:|---:|"]
+            "| Map | States | Used model | Logistic regression | Map T win rate |", "|---|---:|---:|---:|---:|"]
     maps = test["map_name"].to_numpy()
     for m in sorted(set(maps)):
         i = maps == m
         out.append(f"| {m} | {i.sum():,} | " + " | ".join(
             f"{log_loss(yte[i], q[i], labels=[0, 1]):.4f}" for q in (p, p_lr, p_map)) + " |")
     out += ["", "## Test results by moment in the round", "",
-            "| Moment | States | LightGBM log loss | LightGBM AUC |", "|---|---:|---:|---:|"]
+            "| Moment | States | Log loss | AUC |", "|---|---:|---:|---:|"]
     s, planted = test["secs_since_freeze"].to_numpy(), test["bomb_planted"].to_numpy() == 1
     for name, i in (("Freeze end", test["kind"].to_numpy() == "start"),
                     ("First 30 s, no plant", (s < 30) & ~planted),
                     ("After 30 s, no plant", (s >= 30) & ~planted), ("Bomb planted", planted)):
         out.append(f"| {name} | {i.sum():,} | {log_loss(yte[i], p[i]):.4f} | {roc_auc_score(yte[i], p[i]):.4f} |")
     gain = booster.feature_importance("gain")
-    out += ["", "## What the model uses most", "", "| Feature | Share of gain |", "|---|---:|"]
+    out += ["", "## What LightGBM uses most", "", "| Feature | Share of gain |", "|---|---:|"]
     out += [f"| {FEATURES[i]} | {gain[i] / gain.sum():.1%} |" for i in np.argsort(-gain)[:15]]
     (a.reports / "model.md").write_text("\n".join(out) + "\n")
     print("\n".join(out[9:22]))
