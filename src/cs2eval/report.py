@@ -29,6 +29,7 @@ WEAPONS = {
     "m249": "M249", "negev": "Negev", "hegrenade": "HE grenade", "inferno": "fire",
     "molotov": "molotov", "incgrenade": "incendiary grenade", "flashbang": "flashbang",
     "smokegrenade": "smoke grenade", "decoy": "decoy", "taser": "Zeus", "world": "fall damage",
+    "worldent": "fall damage",
 }
 
 

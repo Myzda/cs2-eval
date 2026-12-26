@@ -23,6 +23,7 @@ FEATURES = [
 ]
 NEAR = 1200.0  # game units of walking, about 5 seconds
 BOMB_WEAPONS = {"c4", "planted_c4"}
+BOMB_SECONDS = 40
 SAMPLE_SECONDS = 5
 NAN = float("nan")
 
@@ -138,6 +139,13 @@ class _Round:
             self.defused = True
 
 
+def is_blast(e: dict, plant_tick: int | None, rate: float) -> bool:
+    """Killed or hurt by the bomb. CS2 gives blast damage an empty weapon name."""
+    return (e["weapon"] or "").lower() in BOMB_WEAPONS or bool(
+        not e["weapon"] and e["attacker_id"] is None and plant_tick
+        and e["tick"] >= plant_tick + BOMB_SECONDS * rate)
+
+
 def replay_round(match: Match, r: dict, tables: dict, geo: Geometry) -> Iterator[Step]:
     """Yield the start state, each event with its before/after states, and a state every 5 s."""
     rate = match.meta["tick_rate"]
@@ -150,12 +158,12 @@ def replay_round(match: Match, r: dict, tables: dict, geo: Geometry) -> Iterator
     st.snapshot(snaps.pop(first))
     yield Step("start", start, st.features(start), decided_after=st.decided())
 
-    kills = [k for k in tables["kills"] if (k["weapon"] or "").lower() not in BOMB_WEAPONS]
+    kills = [k for k in tables["kills"] if not is_blast(k, r["plant_tick"], rate)]
     lethal = {(k["victim_id"], k["attacker_id"], k["tick"]) for k in kills}
     # At one tick: damage, kill, bomb, then the snapshot (which already shows their effect).
     items = [(k["tick"], 1, "kill", k) for k in kills]
     items += [(d["tick"], 0, "damage", d) for d in tables["damages"]
-              if (d["weapon"] or "").lower() not in BOMB_WEAPONS and d["hp"] + d["armor"] > 0
+              if not is_blast(d, r["plant_tick"], rate) and d["hp"] + d["armor"] > 0
               # The final hit is part of its kill, not a separate event.
               and (d["victim_id"], d["attacker_id"], d["tick"]) not in lethal]
     items += [(b["tick"], 2, b["action"], b) for b in tables["bomb"]]

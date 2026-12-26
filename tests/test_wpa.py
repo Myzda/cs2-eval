@@ -77,9 +77,10 @@ def test_defuse_gets_the_rest_of_the_round():
 
 def test_explosion_deaths_are_nobodys_fault():
     m = tiny_match(bomb=[bomb(640, "plant", T_IDS[0])], reason="exploded", end=3200,
+                   damages=[damage(1, 3200, None, CT_IDS[1], 30, weapon="")],
                    kills=[kill(1, 3200, None, CT_IDS[0], weapon="planted_c4")])
     a, led = ledger(m)
-    assert (CT_IDS[0], "self") not in led
+    assert not led.keys() & {(CT_IDS[0], "self"), (CT_IDS[1], "self")}
     assert a.rounds["unattributed"][0] == pytest.approx(0.5)
 
 
@@ -102,5 +103,5 @@ def test_report_escapes_player_names(match, model):
 def test_weapon_names(analysis):
     from cs2eval.report import WEAPONS, weapon_name
     assert weapon_name("knife_karambit") == "knife" and weapon_name("m4a1_silencer") == "M4A1-S"
-    used = {w for w in analysis.events["weapon"].drop_nulls() if "knife" not in w and w != "bayonet"}
+    used = {w for w in analysis.events["weapon"].drop_nulls() if w and "knife" not in w and w != "bayonet"}
     assert used <= set(WEAPONS)
