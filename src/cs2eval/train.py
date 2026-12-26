@@ -17,7 +17,7 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from .context import HELPS
+from .context import DIRECTION
 from .geometry import Geometry
 from .matchwin import MatchModel
 from .model import ASSETS, CATEGORICAL, WinProbModel, encode, logit, sigmoid
@@ -29,7 +29,7 @@ NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 _GOOD = ["alive", "hp", "armor", "equip", "helmets", *LOADOUT]
 MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "ct_defusers": -1,
             "defusing": -1, "defuse_secs_spare": -1,
-            **{f"{s}_{f}": v for f in HELPS for s, v in (("t", 1), ("ct", -1))}}
+            **DIRECTION}
 GRID = [dict(num_leaves=n, min_child_samples=m, learning_rate=0.08)
         for n in (7, 15, 31) for m in (200, 1000)]
 

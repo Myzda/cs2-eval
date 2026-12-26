@@ -18,23 +18,38 @@ SIDES = ("t", "ct")
 NAN = float("nan")
 _both = lambda *names: [f"{s}_{n}" for n in names for s in SIDES]
 
+# Counted for each side.
+PAIRED = ("isolated", "mate_dist", "tradeable", "trade_open", "trade_secs", "trade_dist",
+          "gun_out", "ammo_low", "pistol_only", "smgs", "scoped",
+          "blind", "blind_secs", "route_smoke_a", "route_smoke_b", "route_fire_a", "route_fire_b",
+          "crossfires", "behind", "pinch", "watching", "unwatched", "free_looks", "watch_bomb", "can_see",
+          "hp_low", "hp_min", "fit_guns", "armed", "best_guns_hp",
+          "located", "unseen", "info_age", "located_a", "located_b", "round_type",
+          "money", "spent", "loss_streak", "next_buys_win", "next_buys_lose", "power_win", "power_lose")
+SHARED = ("gun_edge", "gun_edge_seen", "gun_edge_close", "closest_enemies",
+          *[f"{k}_{x}" for k in ("smoke", "fire") for x in ("a", "b", "bomb")], "smoke_bomb_secs", "smoked_pairs",
+          "ct_bomb_age")
+_lead = lambda *names: [f"{n}_lead" for n in names]  # T minus CT
+
 GROUPS: dict[str, list[str]] = {
-    "trading": _both("isolated", "mate_dist", "tradeable", "trade_open", "trade_secs", "trade_dist"),
+    "trading": _lead("isolated", "mate_dist", "tradeable", "trade_open", "trade_secs"),
     "guns": ["gun_edge", "gun_edge_seen", "gun_edge_close", "closest_enemies",
-             *_both("gun_out", "ammo_low", "pistol_only", "smgs", "scoped")],
-    "utility": [*[f"{k}_{x}" for k in ("smoke", "fire") for x in ("a", "b", "bomb")], "smoke_bomb_secs",
-                "smoked_pairs", *_both("blind", "blind_secs", "route_smoke_a", "route_smoke_b",
-                                       "route_fire_a", "route_fire_b")],
-    "positioning": _both("crossfires", "behind", "pinch", "watching", "unwatched", "free_looks",
-                         "watch_bomb", "can_see"),
-    "spread": _both("hp_low", "hp_min", "fit_guns", "armed", "best_guns_hp"),
-    "information": [*_both("located", "unseen", "info_age", "located_a", "located_b"), "ct_bomb_age"],
+             *_lead("gun_out", "ammo_low", "pistol_only", "smgs", "scoped")],
+    "utility": [*[f"{k}_{x}" for k in ("smoke", "fire") for x in ("a", "b", "bomb")], "smoked_pairs",
+                *_lead("blind", "blind_secs"), *_both("route_smoke_a", "route_smoke_b", "route_fire_a", "route_fire_b")],
+    "positioning": _lead("crossfires", "behind", "pinch", "watching", "unwatched", "free_looks", "watch_bomb", "can_see"),
+    "spread": _lead("hp_low", "hp_min", "fit_guns", "armed", "best_guns_hp"),
+    "information": [*_lead("located", "unseen", "info_age"), *_both("located_a", "located_b"), "ct_bomb_age"],
     "round_type": _both("round_type"),
-    "economy": _both("money", "spent", "loss_streak", "next_buys_win", "next_buys_lose", "power_win", "power_lose"),
+    "economy": _lead("money", "spent", "loss_streak", "next_buys_win", "next_buys_lose"),
 }
-CONTEXT = [f for fs in GROUPS.values() for f in fs]
-# More of these can only help the side that has them.
-HELPS = ("fit_guns", "armed")
+CONTEXT = [*_both(*PAIRED), *SHARED, *_lead(*PAIRED)]
+# Directions that follow from the game: 1 can only help T, -1 can only help CT.
+DIRECTION = {**dict.fromkeys(["gun_edge", "gun_edge_seen", "gun_edge_close", *_lead(
+                 "tradeable", "trade_open", "trade_secs", "gun_out", "crossfires", "behind", "watching", "free_looks",
+                 "watch_bomb", "hp_min", "fit_guns", "armed", "best_guns_hp", "located")], 1),
+             **dict.fromkeys(_lead("isolated", "ammo_low", "pistol_only", "blind", "blind_secs", "unwatched", "hp_low",
+                                   "unseen", "info_age"), -1)}
 
 GRID, LAYER = 64.0, 128.0   # cell size of the walked-area map, sideways and up
 MIN_VISITS = 3
@@ -539,4 +554,7 @@ class Context:
         f["ct_bomb_age"] = 60.0 if planted or self.bomb_seen is None else min(60.0, (tick - self.bomb_seen) / rate)
         for s, v in self.types(players).items():
             f[f"{s}_round_type"] = v
+        for n in PAIRED:
+            t, ct = f[f"t_{n}"], f[f"ct_{n}"]
+            f[f"{n}_lead"] = (0.0 if t != t else t) - (0.0 if ct != ct else ct)  # x != x: missing
         return f

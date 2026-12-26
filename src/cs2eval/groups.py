@@ -1,8 +1,8 @@
 """Which groups of context features earn their place in the round model?
 
-Trained on the older 80% of the training matches and judged on the newest 20%. One group is
-added at a time, in a fixed order, and stays only if the improvement holds when whole matches
-are resampled. The test set is never opened."""
+Judged by five-fold cross-validation on the training matches: every match is predicted by a
+model that has not seen it. One group is added at a time, in a fixed order, and stays only if
+the improvement holds when whole matches are resampled. The test set is never opened."""
 
 from __future__ import annotations
 
@@ -13,16 +13,15 @@ import lightgbm as lgb
 import numpy as np
 import polars as pl
 from sklearn.metrics import log_loss
+from sklearn.model_selection import GroupKFold
 
 from .context import GROUPS
-from .dataset import HOLDOUT
 from .model import CATEGORICAL
 from .state import BASE
-from .train import MONOTONE, match_bootstrap, newest_matches
+from .train import MONOTONE, match_bootstrap
 
-CONFIG = dict(num_leaves=31, min_child_samples=1000, learning_rate=0.08)
+CONFIG = dict(num_leaves=31, min_child_samples=1000, learning_rate=0.06)
 ORDER = ["trading", "guns", "utility", "positioning", "spread", "information", "round_type", "economy"]
-SEEDS = (7, 8)
 
 
 def matrix(df: pl.DataFrame, features: list[str], cats: dict) -> np.ndarray:
@@ -31,23 +30,19 @@ def matrix(df: pl.DataFrame, features: list[str], cats: dict) -> np.ndarray:
     return np.column_stack([c.to_numpy() for c in cols]).astype(np.float32)
 
 
-def fit_predict(fit, held, features, cats, stop) -> tuple[np.ndarray, int]:
-    """Averaged over seeds. The number of trees is chosen inside the older matches."""
-    x, y = matrix(fit, features, cats), fit["t_win"].to_numpy().astype(float)
-    xh = matrix(held, features, cats)
-    out, trees = np.zeros(held.height), 0
-    for seed in SEEDS:
-        p = dict(objective="binary", verbosity=-1, seed=seed, deterministic=True, force_col_wise=True, num_threads=4,
-                 feature_fraction=0.6, bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0,
-                 monotone_constraints=[MONOTONE.get(f, 0) for f in features], **CONFIG)
-        make = lambda i, ref=None: lgb.Dataset(x[i], y[i], reference=ref, feature_name=features,
-                                               categorical_feature=[f for f in CATEGORICAL if f in features])
-        if not trees:
-            tr = make(~stop)
-            trees = lgb.train(p, tr, 700, valid_sets=[make(stop, tr)],
-                              callbacks=[lgb.early_stopping(30, verbose=False)]).best_iteration
-        out += lgb.train(p, make(np.ones(len(y), bool)), trees).predict(xh)
-    return out / len(SEEDS), trees
+def out_of_fold(df: pl.DataFrame, features: list[str], cats: dict, folds: list) -> tuple[np.ndarray, int]:
+    x, y = matrix(df, features, cats), df["t_win"].to_numpy().astype(float)
+    p = dict(objective="binary", verbosity=-1, seed=7, deterministic=True, force_col_wise=True, num_threads=4,
+             feature_fraction=0.7, bagging_fraction=0.8, bagging_freq=1, lambda_l2=5.0,
+             monotone_constraints=[MONOTONE.get(f, 0) for f in features], **CONFIG)
+    data = lgb.Dataset(x, y, feature_name=features, categorical_feature=[f for f in CATEGORICAL if f in features],
+                       free_raw_data=False)
+    cv = lgb.cv(p, data, 600, folds=folds, return_cvbooster=True, callbacks=[lgb.early_stopping(25, verbose=False)])
+    trees = len(cv["valid binary_logloss-mean"])
+    out = np.empty(len(y))
+    for (_, va), b in zip(folds, cv["cvbooster"].boosters):
+        out[va] = b.predict(x[va], num_iteration=trees)
+    return out, trees
 
 
 def main() -> None:
@@ -57,11 +52,10 @@ def main() -> None:
     a = ap.parse_args()
     df = pl.scan_parquet(a.data / "states.parquet").filter(pl.col("split") == "train").collect()
     cats = {c: sorted(df[c].unique().to_list()) for c in CATEGORICAL}
-    fit, held = newest_matches(df, HOLDOUT)
-    _, late = newest_matches(fit, 0.15)
-    stop = fit["match_id"].is_in(late["match_id"].unique().implode()).to_numpy()
-    y = held["t_win"].to_numpy().astype(float)
-    run = lambda groups: fit_predict(fit, held, BASE + [f for g in groups for f in GROUPS[g]], cats, stop)
+    y = df["t_win"].to_numpy().astype(float)
+    folds = list(GroupKFold(5, shuffle=True, random_state=7).split(y, y, df["match_id"].to_numpy()))
+    held = df.select("match_id")
+    run = lambda groups: out_of_fold(df, BASE + [f for g in groups for f in GROUPS[g]], cats, folds)
 
     kept: list[str] = []
     best, trees = run(kept)
@@ -87,8 +81,7 @@ def main() -> None:
     print("KEPT", kept, f"total {d:+.4f} [{lo:+.4f}, {hi:+.4f}]")
     name = lambda g: g.replace("_", " ").capitalize()
     out = ["# Which feature groups help", "",
-           f"Trained on the older {1 - HOLDOUT:.0%} of the training matches ({fit['match_id'].n_unique()}) and judged "
-           f"on the newest {HOLDOUT:.0%} ({held['match_id'].n_unique()} matches, {held.height:,} states). "
+           f"Five-fold cross-validation on {df['match_id'].n_unique()} training matches ({df.height:,} states). "
            "The test set is not used. Lower log loss is better.", "",
            "One group is added at a time and stays only if the whole 95% interval, from resampling "
            "matches, is below zero.", "", f"Starting point: **{log_loss(y, start):.4f}**", "",

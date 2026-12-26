@@ -38,7 +38,7 @@ def first(match):
 
 def test_every_group_is_computed(match, model):
     f = next(iter(replay(match, model.geo)))[1][0].after
-    assert set(CONTEXT) <= set(f) and len(CONTEXT) == len(set(CONTEXT)) == sum(map(len, GROUPS.values()))
+    assert set(sum(GROUPS.values(), [])) <= set(CONTEXT) <= set(f) and len(CONTEXT) == len(set(CONTEXT))
 
 
 def test_nothing_from_the_future(match, model):
