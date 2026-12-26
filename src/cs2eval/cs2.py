@@ -1,0 +1,179 @@
+"""CS2 adapter: .dem -> canonical tables, through demoparser2."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from .tables import Match, drop_reason
+
+TICK_RATE = 64
+SNAPSHOT_EVERY = 32  # ticks; 2 Hz, the same rate as the training data
+SIDES = {2: "T", 3: "CT", "2": "T", "3": "CT", "T": "T", "CT": "CT",
+         "TERRORIST": "T", "t": "T", "ct": "CT"}
+REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exploded": "exploded",
+           "bomb_defused": "defused", "time_ran_out": "time",
+           1: "exploded", 7: "defused", 8: "ct_elimination", 9: "t_elimination", 12: "time"}
+PLAYER_PROPS = ["X", "Y", "Z", "health", "armor_value", "has_helmet", "has_defuser",
+                "current_equip_value", "is_alive", "team_num", "team_rounds_total",
+                "team_clan_name"]
+
+
+def _none(v):
+    """demoparser2 marks missing values as None or NaN depending on the column."""
+    return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
+
+
+def _id(v) -> str | None:
+    v = _none(v)
+    if v is None or str(v) in ("", "0"):
+        return None
+    return str(int(v)) if isinstance(v, float) else str(v)
+
+
+def _side(v) -> str | None:
+    v = _none(v)
+    return SIDES.get(int(v) if isinstance(v, float) else v)
+
+
+def _rows(df) -> list[dict]:
+    # An event that never fired comes back as an empty list, not a DataFrame.
+    return df.to_dict("records") if hasattr(df, "to_dict") else []
+
+
+def _person(e: dict, src: str, dst: str) -> dict:
+    return {f"{dst}_id": _id(e.get(f"{src}_steamid")), f"{dst}_name": _none(e.get(f"{src}_name")),
+            f"{dst}_side": _side(e.get(f"{src}_team_num"))}
+
+
+def _site(event: dict) -> str | None:
+    """`site` in the event is an entity number, so use the planter's callout."""
+    place = str(_none(event.get("user_last_place_name")) or "")
+    if place.startswith("Bombsite"):
+        return place[-1] if place[-1] in "AB" else None
+    raw = _none(event.get("site"))
+    return raw if raw in ("A", "B") else None
+
+
+def parse_dem(path: str | Path, parser=None) -> Match:
+    """Parse a CS2 demo. `parser` can be injected for tests."""
+    path = Path(path)
+    if parser is None:
+        from demoparser2 import DemoParser
+        parser = DemoParser(str(path))
+    try:
+        header = parser.parse_header()
+    except Exception as e:  # demoparser2 raises its own type for broken or non-demo files
+        raise ValueError(f"not a readable CS2 demo ({e})") from e
+
+    available = set(parser.list_game_events())
+
+    def event(name, player=(), other=()):
+        if name not in available:
+            return []
+        return _rows(parser.parse_event(name, player=list(player), other=list(other)))
+
+    warm = ["is_warmup_period"]
+    live = lambda rows: sorted((r for r in rows if not _none(r.get("is_warmup_period"))),
+                               key=lambda r: r["tick"])
+    xyz = ["X", "Y", "Z"]
+    freeze = [r["tick"] for r in live(event("round_freeze_end", other=warm))]
+    ends = live(event("round_end", other=warm))
+    deaths = live(event("player_death", xyz + ["team_num"], warm))
+    hurts = live(event("player_hurt", ["team_num"], warm))
+    plants = live(event("bomb_planted", xyz + ["team_num", "last_place_name"], warm))
+    defuses = live(event("bomb_defused", xyz + ["team_num", "last_place_name"], warm))
+
+    # A live round is a round end paired with the last freeze end before it. Restarts
+    # give extra freeze ends and are skipped by taking the last one.
+    spans, prev_end = [], -1
+    for e in ends:
+        f = [t for t in freeze if prev_end < t < e["tick"]]
+        if f:
+            spans.append((f[-1], e["tick"], e))
+        prev_end = e["tick"]
+
+    wanted = sorted({t for f, end, _ in spans for t in [*range(f, end, SNAPSHOT_EVERY), end]})
+    snaps = defaultdict(list)
+    if wanted:
+        for p in _rows(parser.parse_ticks(PLAYER_PROPS, ticks=wanted)):
+            if _side(p.get("team_num")):
+                snaps[p["tick"]].append(p)
+
+    rows: dict[str, list[dict]] = {k: [] for k in ("rounds", "kills", "damages", "bomb", "players")}
+    dropped: Counter = Counter()
+    rn = 0
+    for f, end, e in spans:
+        inside = lambda evs: [x for x in evs if f <= x["tick"] <= end]
+        start = {s: [p for p in snaps[f] if _side(p["team_num"]) == s and _none(p["is_alive"])]
+                 for s in ("T", "CT")}
+        score = {s: next((int(p["team_rounds_total"]) for p in start[s]
+                          if _none(p.get("team_rounds_total")) is not None), 0) for s in start}
+        team = {s: next((p["team_clan_name"] for p in start[s]
+                         if _none(p.get("team_clan_name"))), None) for s in start}
+        rk, rp, rd = inside(deaths), inside(plants), inside(defuses)
+        reason = _none(e.get("reason"))
+        r = {"round_num": rn + 1, "start_tick": f, "freeze_end_tick": f, "end_tick": end,
+             "winner": _side(e.get("winner")), "reason": REASONS.get(reason, str(reason)),
+             "plant_tick": rp[0]["tick"] if rp else None, "site": _site(rp[0]) if rp else None,
+             "t_score": score["T"], "ct_score": score["CT"],
+             "t_team": team["T"], "ct_team": team["CT"]}
+        why = drop_reason(r, len(start["T"]), len(start["CT"]), bool(rd), len(rk),
+                          sum("knife" in str(k.get("weapon")) or "bayonet" in str(k.get("weapon"))
+                              for k in rk))
+        if why:
+            dropped[why] += 1
+            continue
+        rn += 1
+        rows["rounds"].append(r)
+        for k in rk:
+            flash = bool(_none(k.get("assistedflash")))
+            rows["kills"].append({
+                "round_num": rn, "tick": k["tick"], **_person(k, "attacker", "attacker"),
+                **_person(k, "user", "victim"),
+                **(_person(k, "assister", "flasher") if flash else {}),
+                **{f"{d}_{a.lower()}": _none(k.get(f"{s}_{a}"))
+                   for s, d in (("attacker", "attacker"), ("user", "victim")) for a in xyz},
+                "weapon": k.get("weapon"), "headshot": bool(_none(k.get("headshot")))})
+        for d in inside(hurts):
+            rows["damages"].append({
+                "round_num": rn, "tick": d["tick"], **_person(d, "attacker", "attacker"),
+                **_person(d, "user", "victim"), "hp": int(_none(d.get("dmg_health")) or 0),
+                "armor": int(_none(d.get("dmg_armor")) or 0), "weapon": d.get("weapon")})
+        for action, evs in (("plant", rp[:1]), ("defuse", rd[:1])):
+            for b in evs:
+                rows["bomb"].append({
+                    "round_num": rn, "tick": b["tick"], "action": action, "site": r["site"],
+                    **_person(b, "user", "player"),
+                    **{a.lower(): _none(b.get(f"user_{a}")) for a in xyz}})
+        for t in [*range(f, end, SNAPSHOT_EVERY), end]:
+            for p in snaps[t]:
+                hp = int(_none(p["health"]) or 0)
+                rows["players"].append({
+                    "round_num": rn, "tick": t, "player_id": _id(p["steamid"]), "name": p["name"],
+                    "side": _side(p["team_num"]), "alive": bool(_none(p["is_alive"])) and hp > 0,
+                    "hp": hp, "armor": int(_none(p["armor_value"]) or 0),
+                    "helmet": bool(_none(p["has_helmet"])), "defuser": bool(_none(p["has_defuser"])),
+                    "equip": int(_none(p["current_equip_value"]) or 0),
+                    "x": p["X"], "y": p["Y"], "z": p["Z"]})
+    meta = {"source": "demo", "game": "CS2", "match_id": path.stem, "map_id": path.stem,
+            "map_name": header.get("map_name", "unknown"), "date": None,
+            "tick_rate": float(TICK_RATE), "event": header.get("server_name"),
+            "match_name": path.stem}
+    if not rows["rounds"]:
+        raise ValueError(f"No complete 5v5 rounds found in {path.name} (dropped: {dict(dropped)})")
+    return Match.from_rows(meta, rows, dropped)
+
+
+def load_match(path: str | Path) -> Match:
+    """Open any supported input: CS2 .dem, ESTA .json/.json.xz, or a parsed folder."""
+    path = Path(path)
+    if path.is_dir():
+        return Match.load(path)
+    if path.suffix == ".dem":
+        return parse_dem(path)
+    if path.name.endswith((".json", ".json.xz")):
+        from .esta import parse_esta
+        return parse_esta(path)
+    raise ValueError(f"Unsupported file type: {path.name} (expected .dem, .json or .json.xz)")
