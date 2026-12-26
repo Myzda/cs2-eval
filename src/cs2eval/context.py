@@ -42,6 +42,10 @@ GROUPS: dict[str, list[str]] = {
     "information": [*_lead("located", "unseen", "info_age"), *_both("located_a", "located_b"), "ct_bomb_age"],
     "round_type": _both("round_type"),
     "economy": _lead("money", "spent", "loss_streak", "next_buys_win", "next_buys_lose"),
+    # Second tries with only the simplest numbers of groups that did not pass.
+    "spread_simple": _lead("hp_low", "fit_guns"),
+    "guns_simple": ["gun_edge_seen", *_lead("ammo_low")],
+    "utility_simple": ["smoke_bomb", "fire_bomb", *_lead("blind_secs")],
 }
 CONTEXT = [*_both(*PAIRED), *SHARED, *_lead(*PAIRED)]
 # Directions that follow from the game: 1 can only help T, -1 can only help CT.
