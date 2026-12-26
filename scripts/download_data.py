@@ -92,30 +92,9 @@ def choose(n_train: int, n_test: int, seed: int) -> list[dict]:
     return [d for _, d in sorted(ranked, key=lambda x: (x[0], x[1]["map_id"]))]
 
 
-def save_extras(dem: Path, folder: Path) -> None:
-    """What the tables leave out, for later features: view angles, blindness, ammo and
-    the weapon in hand twice a second, and every smoke, fire, flash and HE."""
-    import polars as pl
-    from demoparser2 import DemoParser
-    parser = DemoParser(str(dem))
-    ticks = pl.read_parquet(folder / "players.parquet", columns=["tick"])["tick"].unique().sort().to_list()
-    looks = pl.from_pandas(parser.parse_ticks(
-        ["yaw", "pitch", "flash_duration", "active_weapon_name",
-         "active_weapon_ammo", "is_scoped", "is_alive"], ticks=ticks))
-    (looks.filter("is_alive").drop("is_alive", "name").with_columns(pl.col("steamid").cast(pl.String))
-     .with_columns(pl.col(pl.Float64).cast(pl.Float32)).write_parquet(folder / "looks.parquet", compression="zstd"))
-    names = ["smokegrenade_detonate", "smokegrenade_expired", "inferno_startburn", "inferno_expire",
-             "flashbang_detonate", "hegrenade_detonate"]
-    rows = [{"event": n, "tick": e["tick"], "entity": e["entityid"], "player_id": str(e.get("user_steamid")),
-             "x": e["x"], "y": e["y"], "z": e["z"]}
-            for n, df in parser.parse_events(names) for e in df.to_dict("records")]
-    pl.DataFrame(rows, schema={"event": pl.String, "tick": pl.Int64, "entity": pl.Int64, "player_id": pl.String,
-                               "x": pl.Float64, "y": pl.Float64, "z": pl.Float64}).sort("tick").write_parquet(
-        folder / "utility.parquet", compression="zstd")
-
-
 def parse_and_save(dem: Path, row: dict, out: Path) -> dict:
     from cs2eval.demo import parse_dem
+    from cs2eval.extras import read_extras
     try:
         m = parse_dem(dem)
         m.meta |= {"match_id": row["match_id"], "map_id": row["map_id"], "match_name": row["map_id"][8:]}
@@ -125,7 +104,8 @@ def parse_and_save(dem: Path, row: dict, out: Path) -> dict:
             row["status"] = "rejected: fewer than 10 valid rounds"
         else:
             m.save(out / "parsed" / row["map_id"])
-            save_extras(dem, out / "parsed" / row["map_id"])
+            for name, df in read_extras(dem, m.players).items():  # "eco" is last and marks the map as complete
+                df.write_parquet(out / "parsed" / row["map_id"] / f"{name}.parquet", compression="zstd")
             row["status"] = "ok"
     except Exception as e:  # one bad file must not stop the run; it is recorded
         row["status"] = f"error: {type(e).__name__}: {e}"[:200]
@@ -165,7 +145,7 @@ def main() -> None:
     tmp.mkdir(parents=True, exist_ok=True)
     rows = list(csv.DictReader(manifest.open())) if manifest.exists() else []
     rows = [r for r in rows if r["status"] != "ok"
-            or (a.out / "parsed" / r["map_id"] / "utility.parquet").exists()]
+            or (a.out / "parsed" / r["map_id"] / "eco.parquet").exists()]
     done = {r["map_id"] for r in rows}
     todo = [d for d in choose(a.train, a.test, a.seed) if d["map_id"] not in done]
     print(f"{len(done)} done, {len(todo)} to do", flush=True)
