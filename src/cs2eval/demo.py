@@ -1,4 +1,4 @@
-"""CS2 adapter: .dem -> canonical tables, through demoparser2."""
+"""CS2 .dem -> match tables, through demoparser2."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from .tables import Match, drop_reason
 
 TICK_RATE = 64
-SNAPSHOT_EVERY = 32  # ticks; 2 Hz, the same rate as the training data
+SNAPSHOT_EVERY = 32  # ticks, so twice a second
 SIDES = {2: "T", 3: "CT", "2": "T", "3": "CT", "T": "T", "CT": "CT",
          "TERRORIST": "T", "t": "T", "ct": "CT"}
 REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exploded": "exploded",
@@ -17,7 +17,19 @@ REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exp
            1: "exploded", 7: "defused", 8: "ct_elimination", 9: "t_elimination", 12: "time"}
 PLAYER_PROPS = ["X", "Y", "Z", "health", "armor_value", "has_helmet", "has_defuser",
                 "current_equip_value", "is_alive", "team_num", "team_rounds_total",
-                "team_clan_name"]
+                "team_clan_name", "inventory"]
+EVENTS = ["round_freeze_end", "round_end", "player_death", "player_hurt", "bomb_planted",
+          "bomb_defused"]
+GRENADES = {"Smoke Grenade": "smokes", "Flashbang": "flashes", "High Explosive Grenade": "hes",
+            "Molotov": "fires", "Incendiary Grenade": "fires"}
+PRIMARY = {
+    "awp": ["AWP"],
+    "rifle": ["AK-47", "M4A4", "M4A1-S", "Galil AR", "FAMAS", "AUG", "SG 553", "SSG 08", "G3SG1",
+              "SCAR-20"],
+    "other": ["MAC-10", "MP9", "MP7", "MP5-SD", "UMP-45", "P90", "PP-Bizon", "Nova", "XM1014",
+              "Sawed-Off", "MAG-7", "M249", "Negev"],
+}
+PRIMARY_CLASS = {w: c for c, ws in PRIMARY.items() for w in ws}
 
 
 def _none(v):
@@ -40,6 +52,19 @@ def _side(v) -> str | None:
 def _rows(df) -> list[dict]:
     # An event that never fired comes back as an empty list, not a DataFrame.
     return df.to_dict("records") if hasattr(df, "to_dict") else []
+
+
+def _loadout(items) -> dict:
+    """Grenade counts, primary weapon class and bomb from an inventory list."""
+    out = {"smokes": 0, "flashes": 0, "hes": 0, "fires": 0, "primary": "none", "has_bomb": False}
+    for w in items if isinstance(items, (list, tuple)) or hasattr(items, "tolist") else []:
+        if w in GRENADES:
+            out[GRENADES[w]] += 1
+        elif w in PRIMARY_CLASS:
+            out["primary"] = PRIMARY_CLASS[w]
+        elif w == "C4 Explosive":
+            out["has_bomb"] = True
+    return out
 
 
 def _person(e: dict, src: str, dst: str) -> dict:
@@ -67,23 +92,16 @@ def parse_dem(path: str | Path, parser=None) -> Match:
     except Exception as e:  # demoparser2 raises its own type for broken or non-demo files
         raise ValueError(f"not a readable CS2 demo ({e})") from e
 
-    available = set(parser.list_game_events())
-
-    def event(name, player=(), other=()):
-        if name not in available:
-            return []
-        return _rows(parser.parse_event(name, player=list(player), other=list(other)))
-
-    warm = ["is_warmup_period"]
-    live = lambda rows: sorted((r for r in rows if not _none(r.get("is_warmup_period"))),
-                               key=lambda r: r["tick"])
+    # One pass for all events. An event that never fired is simply missing from the result.
+    # (round_end is added by demoparser2 and is not in list_game_events, so do not filter by it.)
     xyz = ["X", "Y", "Z"]
-    freeze = [r["tick"] for r in live(event("round_freeze_end", other=warm))]
-    ends = live(event("round_end", other=warm))
-    deaths = live(event("player_death", xyz + ["team_num"], warm))
-    hurts = live(event("player_hurt", ["team_num"], warm))
-    plants = live(event("bomb_planted", xyz + ["team_num", "last_place_name"], warm))
-    defuses = live(event("bomb_defused", xyz + ["team_num", "last_place_name"], warm))
+    found = {name: _rows(df) for name, df in parser.parse_events(
+        EVENTS, player=[*xyz, "team_num", "last_place_name"], other=["is_warmup_period"])}
+    live = {name: sorted((r for r in found.get(name, []) if not _none(r.get("is_warmup_period"))),
+                         key=lambda r: r["tick"]) for name in EVENTS}
+    freeze = [r["tick"] for r in live["round_freeze_end"]]
+    ends, deaths, hurts = live["round_end"], live["player_death"], live["player_hurt"]
+    plants, defuses = live["bomb_planted"], live["bomb_defused"]
 
     # A live round is a round end paired with the last freeze end before it. Restarts
     # give extra freeze ends and are skipped by taking the last one.
@@ -156,10 +174,10 @@ def parse_dem(path: str | Path, parser=None) -> Match:
                     "hp": hp, "armor": int(_none(p["armor_value"]) or 0),
                     "helmet": bool(_none(p["has_helmet"])), "defuser": bool(_none(p["has_defuser"])),
                     "equip": int(_none(p["current_equip_value"]) or 0),
-                    "x": p["X"], "y": p["Y"], "z": p["Z"]})
-    meta = {"source": "demo", "game": "CS2", "match_id": path.stem, "map_id": path.stem,
+                    "x": p["X"], "y": p["Y"], "z": p["Z"], **_loadout(p.get("inventory"))})
+    meta = {"match_id": path.stem, "map_id": path.stem,
             "map_name": header.get("map_name", "unknown"), "date": None,
-            "tick_rate": float(TICK_RATE), "event": header.get("server_name"),
+            "tick_rate": float(TICK_RATE), "event": None, "patch": header.get("patch_version"),
             "match_name": path.stem}
     if not rows["rounds"]:
         raise ValueError(f"No complete 5v5 rounds found in {path.name} (dropped: {dict(dropped)})")
@@ -167,13 +185,10 @@ def parse_dem(path: str | Path, parser=None) -> Match:
 
 
 def load_match(path: str | Path) -> Match:
-    """Open any supported input: CS2 .dem, ESTA .json/.json.xz, or a parsed folder."""
+    """Open a CS2 .dem, or a folder of already parsed tables."""
     path = Path(path)
     if path.is_dir():
         return Match.load(path)
     if path.suffix == ".dem":
         return parse_dem(path)
-    if path.name.endswith((".json", ".json.xz")):
-        from .esta import parse_esta
-        return parse_esta(path)
-    raise ValueError(f"Unsupported file type: {path.name} (expected .dem, .json or .json.xz)")
+    raise ValueError(f"Unsupported file type: {path.name} (expected a CS2 .dem file)")

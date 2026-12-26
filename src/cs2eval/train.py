@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import lightgbm as lgb
@@ -18,26 +17,25 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from .geometry import Geometry
 from .model import ASSETS, CATEGORICAL, WinProbModel, encode, logit, sigmoid
-from .state import FEATURES
+from .state import FEATURES, LOADOUT
 
 NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 # More of these can only help the side that has them, so WP must not move the other way.
 # Without this, noise can make a kill look bad for the killer.
-MONOTONE = {"t_alive": 1, "t_hp": 1, "t_armor": 1, "t_equip": 1, "t_helmets": 1,
-            "ct_alive": -1, "ct_hp": -1, "ct_armor": -1, "ct_equip": -1, "ct_helmets": -1,
-            "ct_defusers": -1}
+_GOOD = ["alive", "hp", "armor", "equip", "helmets", *LOADOUT]
+MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "ct_defusers": -1}
 GRID = [dict(num_leaves=n, min_child_samples=m, learning_rate=0.08)
         for n in (7, 15, 31) for m in (200, 1000)]
 
 
-def split_by_date(df: pl.DataFrame, train_share: float) -> tuple[pl.DataFrame, pl.DataFrame, str]:
-    """Oldest matches first. The cut is on a date boundary, so no match or day is in both."""
-    matches = df.group_by("match_id").agg(pl.col("date").min()).sort("date", "match_id")
-    cut = matches["date"][int(matches.height * train_share)]
-    old = matches.filter(pl.col("date") < cut)["match_id"].implode()
-    is_old = pl.col("match_id").is_in(old)
-    return df.filter(is_old), df.filter(~is_old), cut
+def newest_matches(df: pl.DataFrame, share: float) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """(older, newest share) by HLTV match id, which grows over time. Matches stay whole."""
+    ids = sorted(df["match_id"].unique(), key=int)
+    new = pl.Series(ids[int(len(ids) * (1 - share)):], dtype=pl.String).implode()
+    is_new = pl.col("match_id").is_in(new)
+    return df.filter(~is_new), df.filter(is_new)
 
 
 def params(cfg: dict, monotone: bool = True) -> dict:
@@ -120,9 +118,9 @@ def main() -> None:
     ap.add_argument("--reports", type=Path, default=Path("reports"))
     a = ap.parse_args()
     df = pl.read_parquet(a.data / "states.parquet")
-    sites = json.loads((a.data / "sites.json").read_text())
-    train, test, cut = split_by_date(df, 0.8)
-    assert not set(train["match_id"]) & set(test["match_id"])
+    geo = Geometry.load(ASSETS / "geometry.parquet")
+    train, test = df.filter(pl.col("split") == "train"), df.filter(pl.col("split") == "test")
+    assert train["match_id"].cast(pl.Int64).max() < test["match_id"].cast(pl.Int64).min()
     cats = {c: sorted(train[c].unique().to_list()) for c in CATEGORICAL}
     xtr, ytr = encode(train, cats), train["t_win"].to_numpy().astype(float)
     xte, yte = encode(test, cats), test["t_win"].to_numpy().astype(float)
@@ -151,7 +149,7 @@ def main() -> None:
     free_loss, _ = cross_validate(xtr, ytr, groups, best, monotone=False)
 
     # Calibration check on the newest 15% of training matches, which this model has not seen.
-    fit, held, _ = split_by_date(train, 0.85)
+    fit, held = newest_matches(train, 0.15)
     early = lgb.train(params(best), dataset(encode(fit, cats), fit["t_win"].to_numpy()), best_rounds)
     p_held, y_held = early.predict(encode(held, cats)), held["t_win"].to_numpy().astype(float)
     ids = held["match_id"].to_numpy()
@@ -166,9 +164,9 @@ def main() -> None:
     else:
         booster, platt = lgb.train(params(best), dataset(xtr, ytr), best_rounds), None
 
-    model = WinProbModel(booster, cats, sites, platt, {
-        "trained_on": "ESTA (CS:GO)", "train_matches": train["match_id"].n_unique(),
-        "train_dates": [train["date"].min(), train["date"].max()], "test_from": cut,
+    model = WinProbModel(booster, cats, geo, platt, {
+        "trained_on": "professional CS2 matches", "train_matches": train["match_id"].n_unique(),
+        "train_maps": train["map_id"].n_unique(), "test_from": test["match_id"].min(),
         "params": best, "trees": best_rounds})
     p = model.predict(test)
     res = {"Map T win rate": scores(yte, p_map), "Logistic regression": scores(yte, p_lr),
@@ -184,10 +182,10 @@ def main() -> None:
                 for b in ("Map T win rate", "Logistic regression"))
     n = lambda d: (f"{d['match_id'].n_unique()} matches, {d['map_id'].n_unique()} maps, "
                    f"{d.unique(['map_id', 'round_num']).height:,} rounds, {d.height:,} states, "
-                   f"{d['date'].min()} to {d['date'].max()}")
+                   f"HLTV match ids {d['match_id'].min()} to {d['match_id'].max()}")
     out = ["# Win-probability model", "", "Predicts P(T side wins the round) from one game state.", "",
            f"- Training: {n(train)}", f"- Test: {n(test)}",
-           "- The split is by match date, on a date boundary. No match or round is in both sets.", "",
+           "- Every test match is newer than every training match, and no match is in both sets.", "",
            "## Results on the test set", "",
            "| Model | Log loss | Brier | AUC | Calibration error |", "|---|---:|---:|---:|---:|"]
     out += [f"| {k} | {v['log_loss']:.4f} | {v['brier']:.4f} | {v['auc']:.4f} | {v['ece']:.4f} |"
@@ -210,7 +208,7 @@ def main() -> None:
             "| Leaves | Min rows per leaf | Trees | CV log loss |", "|---:|---:|---:|---:|"]
     out += [f"| {c['num_leaves']} | {c['min_child_samples']} | {r} | {l:.4f}"
             f"{' (chosen)' if c is best else ''} |" for l, r, c in cv]
-    out += ["", "Monotone constraints keep alive players, HP, armor, equipment, helmets and defusers "
+    out += ["", "Monotone constraints keep alive players, HP, armor, equipment, helmets and defusers, grenades "
             f"from ever hurting the side that has them. CV log loss is {best_loss:.4f} with them and "
             f"{free_loss:.4f} without.", "", "## Test log loss by map", "",
             "| Map | States | LightGBM | Logistic regression | Map T win rate |", "|---|---:|---:|---:|---:|"]
@@ -228,7 +226,7 @@ def main() -> None:
         out.append(f"| {name} | {i.sum():,} | {log_loss(yte[i], p[i]):.4f} | {roc_auc_score(yte[i], p[i]):.4f} |")
     gain = booster.feature_importance("gain")
     out += ["", "## What the model uses most", "", "| Feature | Share of gain |", "|---|---:|"]
-    out += [f"| {FEATURES[i]} | {gain[i] / gain.sum():.1%} |" for i in np.argsort(-gain)[:10]]
+    out += [f"| {FEATURES[i]} | {gain[i] / gain.sum():.1%} |" for i in np.argsort(-gain)[:15]]
     (a.reports / "model.md").write_text("\n".join(out) + "\n")
     print("\n".join(out[9:22]))
     if not beats:

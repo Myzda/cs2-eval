@@ -115,7 +115,7 @@ def _credits(kind: str, e: dict, delta_t: float, damage_by: dict | None, info: d
 
 
 def analyze(match: Match, model: WinProbModel) -> Analysis:
-    replayed = list(replay(match, model.sites))
+    replayed = list(replay(match, model.geo))
     # Predict every state in one batch, then fill in the ones decided by the rules.
     states, fixed = [], []
     for _, steps in replayed:

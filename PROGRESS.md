@@ -1,16 +1,12 @@
 # Progress
 
-- [x] M1 Setup: pytest runs
-- [x] M2 Parse one demo: `scripts/show_match.py`, `reports/figures/kill_positions.png`
-- [x] M3 Dataset: 300 maps, 348,361 rows, `reports/dataset.md`
-- [x] M4 Model: beats both baselines on log loss and Brier, `reports/model.md`
-- [x] M5 WPA: accounting holds in every round of all 57 test maps, `reports/example_match.md`
-- [x] M6 Report: `cs2eval analyze` runs on a test-set match
-- [x] M7 App: starts headless, smoke test passes
-- [x] M8 Polish: README and write-up, checked on a fresh clone
-- [x] S2 (stretch) WPA against kills per round, `reports/ranking.md`
+## Version 2: CS2 (in progress)
 
-## Open
+- [x] Found CS2 sources: `blanchon/cs2_dataset_demo`, `skkwowee/chimera-cs2`, `cs2povarchive/cs2-demos` on Hugging Face
+- [x] Fixed the parser on real CS2 demos; it matches an independent analysis round by round
+- [x] New features: walking distances learned from movement, bomb position, grenades, weapons
+- [ ] Download and parse about 1,100 maps (`python scripts/download_data.py`, resumable)
+- [ ] `python -m cs2eval.dataset`, `train`, `ablation`, `ranking`
+- [ ] Rewrite README, DECISIONS and write-up for CS2
 
-- **The `.dem` path has not been run on a real CS2 demo.** The CS2 dataset was unavailable (see DECISIONS.md), so M2 and M6 were checked on ESTA files, and the CS2 parser on simulated demoparser2 output. To close this: run `cs2eval analyze` on any CS2 demo.
-- S1 (navigation-mesh distances) and S3 (duel model) were not started. Both are optional.
+Version 1 (trained on CS:GO data from ESTA) is in the git history up to commit e717052.

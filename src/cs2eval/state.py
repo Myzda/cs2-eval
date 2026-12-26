@@ -3,24 +3,25 @@ every event. The dataset and the WPA code both use this, so they cannot drift ap
 
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterator
 
-import polars as pl
-
+from .geometry import Geometry
 from .tables import Match
 
-# map -> site -> (x, y, z)
-Sites = dict[str, dict[str, tuple[float, float, float]]]
-
+SIDES = ("t", "ct")
+LOADOUT = ("smokes", "flashes", "hes", "fires", "awps", "rifles")
 FEATURES = [
-    "map_name", "secs_since_freeze", "secs_since_plant", "bomb_planted", "bomb_site",
-    "t_alive", "ct_alive", "t_hp", "ct_hp", "t_armor", "ct_armor", "t_equip", "ct_equip",
-    "t_helmets", "ct_helmets", "ct_defusers", "score_diff",
-    "t_dist_a", "t_dist_b", "ct_dist_a", "ct_dist_b",
+    "map_name", "secs_since_freeze", "secs_since_plant", "bomb_planted", "bomb_site", "score_diff",
+    *[f"{s}_{f}" for f in ("alive", "hp", "armor", "equip", "helmets") for s in SIDES], "ct_defusers",
+    # walking distance of the closest player to each site, and players close to it
+    *[f"{s}_{f}_{x}" for f in ("dist", "near") for s in SIDES for x in "ab"],
+    # where the bomb is before the plant, and whether it is lying on the ground
+    "bomb_down", "bomb_dist_a", "bomb_dist_b",
+    *[f"{s}_{f}" for f in LOADOUT for s in SIDES],
 ]
+NEAR = 1200.0  # game units of walking, about 5 seconds
 BOMB_WEAPONS = {"c4", "planted_c4"}
 SAMPLE_SECONDS = 5
 NAN = float("nan")
@@ -40,32 +41,14 @@ class Step:
     damage_by: dict | None = None
 
 
-def site_centroids(matches: list[Match]) -> Sites:
-    """Mean planter position per map and site."""
-    plants = pl.concat([
-        m.bomb.filter((pl.col("action") == "plant") & pl.col("site").is_not_null()
-                      & pl.col("x").is_not_null())
-        .with_columns(map_name=pl.lit(m.meta["map_name"])) for m in matches])
-    out: Sites = {}
-    agg = plants.group_by("map_name", "site").agg(pl.col("x", "y", "z").median()).sort("map_name", "site")
-    for r in agg.iter_rows(named=True):
-        out.setdefault(r["map_name"], {})[r["site"]] = (r["x"], r["y"], r["z"])
-    return out
-
-
-def sites_for(match: Match, known: Sites) -> dict:
-    """Known sites for the map; for a map not in training, use this match's own plants."""
-    name = match.meta["map_name"]
-    return known.get(name) or site_centroids([match]).get(name, {})
-
-
 class _Round:
-    def __init__(self, r: dict, map_name: str, tick_rate: float, sites: dict):
-        self.r, self.map_name, self.rate, self.sites = r, map_name, tick_rate, sites
+    def __init__(self, r: dict, map_name: str, tick_rate: float, geo: Geometry):
+        self.r, self.map_name, self.rate, self.geo = r, map_name, tick_rate, geo
         self.players: dict[str, dict] = {}
         self.plant_tick: int | None = None
         self.site: str | None = None
         self.defused = False
+        self.bomb_pos: tuple | None = None
         self.damage: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
     def snapshot(self, rows: list[dict]) -> None:
@@ -89,24 +72,36 @@ class _Round:
         f["bomb_planted"] = int(planted)
         f["bomb_site"] = self.site or "none"
         f["score_diff"] = (self.r["t_score"] or 0) - (self.r["ct_score"] or 0)
-        for s in "ab":
-            f[f"t_dist_{s}"] = f[f"ct_dist_{s}"] = NAN
+        for k in ("t_dist_a", "t_dist_b", "ct_dist_a", "ct_dist_b", "bomb_dist_a", "bomb_dist_b"):
+            f[k] = NAN
+        carried = False
         for p in self.players.values():
             if not p["alive"]:
                 continue
             s = "t" if p["side"] == "T" else "ct"
+            pos = (p["x"], p["y"], p["z"])
             f[f"{s}_alive"] += 1
             f[f"{s}_hp"] += p["hp"]
             f[f"{s}_armor"] += p["armor"]
             f[f"{s}_equip"] += p["equip"]
             f[f"{s}_helmets"] += p["helmet"]
+            for g in ("smokes", "flashes", "hes", "fires"):
+                f[f"{s}_{g}"] += p[g] or 0
+            f[f"{s}_awps"] += p["primary"] == "awp"
+            f[f"{s}_rifles"] += p["primary"] == "rifle"
             if s == "ct":
                 f["ct_defusers"] += p["defuser"]
-            for site, xyz in self.sites.items():
-                d = math.dist((p["x"], p["y"], p["z"]), xyz)
+            if p["has_bomb"]:
+                carried, self.bomb_pos = True, pos
+            for site, d in self.geo.distances(self.map_name, *pos).items():
                 key = f"{s}_dist_{site.lower()}"
                 if not f[key] <= d:  # also true when f[key] is NaN
                     f[key] = d
+                f[f"{s}_near_{site.lower()}"] += d < NEAR
+        if not planted and self.bomb_pos:
+            f["bomb_down"] = int(not carried)
+            for site, d in self.geo.distances(self.map_name, *self.bomb_pos).items():
+                f[f"bomb_dist_{site.lower()}"] = d
         return f
 
     def decided(self) -> float | None:
@@ -136,14 +131,17 @@ class _Round:
                 self.players[e["victim_id"]] = {**v, "hp": 0, "alive": False}
         elif kind == "plant":
             self.plant_tick, self.site = e["tick"], e["site"]
+            if self.site is None and e["x"] is not None:  # no callout at that spot: closest site
+                d = self.geo.distances(self.map_name, e["x"], e["y"], e["z"])
+                self.site = min(d, key=d.get) if d else None
         elif kind == "defuse":
             self.defused = True
 
 
-def replay_round(match: Match, r: dict, tables: dict, sites: dict) -> Iterator[Step]:
+def replay_round(match: Match, r: dict, tables: dict, geo: Geometry) -> Iterator[Step]:
     """Yield the start state, each event with its before/after states, and a state every 5 s."""
     rate = match.meta["tick_rate"]
-    st = _Round(r, match.meta["map_name"], rate, sites)
+    st = _Round(r, match.meta["map_name"], rate, geo)
     start, end = r["freeze_end_tick"], r["end_tick"]
     snaps = defaultdict(list)
     for p in tables["players"]:
@@ -185,8 +183,8 @@ def replay_round(match: Match, r: dict, tables: dict, sites: dict) -> Iterator[S
                        dict(st.damage[e["victim_id"]]) if kind == "kill" else None)
 
 
-def replay(match: Match, known_sites: Sites) -> Iterator[tuple[dict, list[Step]]]:
-    sites = sites_for(match, known_sites)
+def replay(match: Match, geo: Geometry) -> Iterator[tuple[dict, list[Step]]]:
+    geo = geo.covering(match)
     by_round = {}
     for name in ("kills", "damages", "bomb", "players"):
         groups = defaultdict(list)
@@ -195,4 +193,4 @@ def replay(match: Match, known_sites: Sites) -> Iterator[tuple[dict, list[Step]]
         by_round[name] = groups
     for r in match.rounds.iter_rows(named=True):
         rn = r["round_num"]
-        yield r, list(replay_round(match, r, {n: g[rn] for n, g in by_round.items()}, sites))
+        yield r, list(replay_round(match, r, {n: g[rn] for n, g in by_round.items()}, geo))

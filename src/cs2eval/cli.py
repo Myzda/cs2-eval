@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .cs2 import load_match
+from .demo import load_match
 from .model import WinProbModel
 from .report import final_score, to_html, to_markdown
 from .wpa import analyze
@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cs2eval", description="Rate Counter-Strike play after a match.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     an = sub.add_parser("analyze", help="write an HTML report for one match")
-    an.add_argument("demo", type=Path, help="CS2 .dem, or ESTA .json / .json.xz, or a parsed folder")
+    an.add_argument("demo", type=Path, help="CS2 .dem file, or a folder of parsed tables")
     an.add_argument("-o", "--out", type=Path, help="HTML file (default: reports/html/<name>.html)")
     an.add_argument("--markdown", type=Path, help="also write a Markdown version here")
     a = ap.parse_args(argv)

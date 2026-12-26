@@ -5,13 +5,13 @@ from pathlib import Path
 
 import streamlit as st
 
-from cs2eval.cs2 import load_match
+from cs2eval.demo import load_match
 from cs2eval.model import WinProbModel
-from cs2eval.report import (GAME_NOTE, clock, describe, final_score, round_figure, round_title,
+from cs2eval.report import (clock, describe, final_score, round_figure, round_title,
                             swing_size, swing_type, to_html)
 from cs2eval.wpa import analyze
 
-SAMPLES = sorted((Path(__file__).parents[1] / "samples").glob("*.json.xz"))
+SAMPLES = sorted((Path(__file__).parents[1] / "samples").iterdir())
 
 st.set_page_config(page_title="cs2-eval", layout="wide")
 
@@ -22,35 +22,37 @@ def model():
 
 
 @st.cache_data(max_entries=4, show_spinner="Analyzing the match…")
-def run(name: str, data: bytes):
+def run_sample(path: str):
+    a = analyze(load_match(path), model())
+    return a, to_html(a)
+
+
+@st.cache_data(max_entries=4, show_spinner="Analyzing the match…")
+def run_upload(name: str, file_id: str, _upload):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / Path(name).name
-        path.write_bytes(data)
+        path.write_bytes(_upload.getbuffer())
         a = analyze(load_match(path), model())
     return a, to_html(a)
 
 
 st.title("cs2-eval")
 st.write("Rates every play in a match by how much it changed the chance of winning the round.")
-upload = st.file_uploader("Upload a CS2 demo (.dem)", type=["dem", "json", "xz"])
-sample = st.selectbox("Or pick a sample", SAMPLES, format_func=lambda p: p.name.split(".")[0])
+upload = st.file_uploader("Upload a CS2 demo (.dem)", type=["dem"])
+sample = st.selectbox("Or pick a sample", SAMPLES, format_func=lambda p: p.name)
 
-if upload is not None:
-    name, data = upload.name, upload.getvalue()
-elif sample is not None:
-    name, data = sample.name, sample.read_bytes()
-else:
+if upload is None and sample is None:
     st.stop()
+name = upload.name if upload is not None else sample.name
 try:
-    a, page = run(name, data)
+    a, page = run_upload(name, upload.file_id, upload) if upload is not None else run_sample(str(sample))
 except Exception as e:  # demoparser2 raises plain Exceptions on broken files
     st.error(f"Could not analyze {name}: {e}")
     st.stop()
 
 t0, s0, t1, s1 = final_score(a)
 st.header(f"{t0} {s0}\u2013{s1} {t1}")
-st.caption(f"{a.match.meta['map_name']} \u00b7 {a.match.meta.get('date') or 'date unknown'} \u00b7 "
-           + GAME_NOTE[a.match.meta["game"]])
+st.caption(a.match.meta["map_name"])
 st.download_button("Download the full HTML report", page, f"{name.split('.')[0]}.html", "text/html")
 
 st.subheader("Players")

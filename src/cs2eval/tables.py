@@ -1,5 +1,5 @@
-"""The canonical match tables. Every data source is converted to these, and
-everything downstream (features, model, WPA, report) reads only these."""
+"""The match tables. A demo is parsed into these, and everything downstream (features,
+model, WPA, report) reads only these."""
 
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ SCHEMAS: dict[str, dict[str, type]] = {
     "players": {
         "round_num": INT, "tick": INT, "player_id": ID, "name": STR, "side": STR,
         "alive": BOOL, "hp": INT, "armor": INT, "helmet": BOOL, "defuser": BOOL,
-        "equip": INT, "x": FLT, "y": FLT, "z": FLT,
+        "equip": INT, "x": FLT, "y": FLT, "z": FLT, "smokes": INT, "flashes": INT, "hes": INT,
+        "fires": INT, "primary": STR, "has_bomb": BOOL,
     },
 }
 
@@ -87,9 +88,7 @@ class Match:
 
 def drop_reason(r: dict, n_t: int, n_ct: int, has_defuse: bool, n_kills: int,
                 n_knife_kills: int) -> str | None:
-    """Why a round must not be used, or None if it is a normal complete round.
-
-    Shared by both sources so training and analysis agree on what a round is."""
+    """Why a round must not be used, or None if it is a normal complete round."""
     if r["winner"] not in ("T", "CT"):
         return "no_winner"
     if not r["freeze_end_tick"] or not r["end_tick"] or r["end_tick"] <= r["freeze_end_tick"]:

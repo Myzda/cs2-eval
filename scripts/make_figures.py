@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from cs2eval.cs2 import load_match
+from cs2eval.demo import load_match
 from cs2eval.model import WinProbModel
 from cs2eval.report import round_figure, round_title
 from cs2eval.wpa import analyze

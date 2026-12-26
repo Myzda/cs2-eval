@@ -4,12 +4,12 @@ import pytest
 from cs2eval.model import WinProbModel
 from cs2eval.report import to_html, to_markdown
 from cs2eval.wpa import FLASH_SHARE, accounting_error, analyze
-from fakes import CT_IDS, SITES, T_IDS, bomb, damage, kill, tiny_match
+from fakes import CT_IDS, GEO, T_IDS, bomb, damage, kill, tiny_match
 
 
 class HpModel:
     """A predictable model: T's share of total HP."""
-    sites = SITES
+    geo = GEO
 
     def predict(self, df):
         return (df["t_hp"] / (df["t_hp"] + df["ct_hp"])).fill_nan(0.5).to_numpy()

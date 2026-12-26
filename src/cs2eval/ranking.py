@@ -32,8 +32,8 @@ def main() -> None:
     ap.add_argument("--min-rounds", type=int, default=75)
     ap.add_argument("--report", type=Path, default=Path("reports/ranking.md"))
     a = ap.parse_args()
-    cut = WinProbModel.load().info["test_from"]
-    man = pl.read_csv(a.data / "manifest.csv").filter((pl.col("status") == "ok") & (pl.col("date") >= cut))
+    man = pl.read_csv(a.data / "manifest.csv", infer_schema=False).filter(
+        (pl.col("status") == "ok") & (pl.col("split") == "test"))
     # spawn, not fork: Polars and LightGBM threads can deadlock in forked workers.
     with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         res = list(ex.map(_one, [a.data / "parsed" / m for m in man["map_id"]], chunksize=2))
@@ -58,8 +58,8 @@ def main() -> None:
     why = [("Deaths per round (lower is better)", "dpr"), ("Average WPA per kill", "per_kill"),
            ("Damage and assist WPA per round", "support"), ("Share of rounds won", "win")]
     out = ["# WPA ranking against kills per round", "",
-           f"Test-set matches only ({man.height} maps from {cut}). Players with at least {a.min_rounds} rounds: {df.height}.",
-           "These samples are small (a few maps each), so read this as a comparison of two metrics, "
+           f"Test-set matches only ({man.height} maps). Players with at least {a.min_rounds} rounds: {df.height}.",
+           "A few maps per player is a small sample, so read this as a comparison of two metrics, "
            "not as a verdict on players.", "",
            f"- Rank correlation between the two rankings: **{corr('wpr', 'kpr'):.2f}**",
            f"- Median rank difference: {df['move'].abs().median():.0f} places out of {df.height}", "",

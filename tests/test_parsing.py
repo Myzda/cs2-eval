@@ -1,13 +1,12 @@
 import polars as pl
 import pytest
 
-from cs2eval.cs2 import load_match, parse_dem
-from cs2eval.esta import true_end_tick
+from cs2eval.demo import load_match, parse_dem
 from cs2eval.tables import SCHEMAS, Match, drop_reason
 from fakes import FakeDemoParser
 
 
-def test_esta_tables(match):
+def test_tables(match):
     assert match.rounds.height >= 16
     for name, schema in SCHEMAS.items():
         assert dict(getattr(match, name).schema) == schema
@@ -18,7 +17,7 @@ def test_esta_tables(match):
     assert set(per_side["alive"]) == {5}
 
 
-def test_esta_scores_follow_winners(match):
+def test_scores_follow_winners(match):
     r = match.rounds
     total = r["t_score"] + r["ct_score"]
     if not match.dropped_rounds:
@@ -38,16 +37,9 @@ def test_parquet_round_trip(match, tmp_path):
     assert all(getattr(again, n).equals(getattr(match, n)) for n in SCHEMAS)
 
 
-def test_true_end_includes_the_deciding_kill():
-    deaths = [{"tick": t, "victimSide": "CT"} for t in (10, 20, 30, 40, 101)]
-    g = {"endTick": 100, "endOfficialTick": 700, "roundEndReason": "TerroristsWin", "kills": deaths}
-    assert true_end_tick(g, 128) == 101
-    assert true_end_tick({**g, "kills": deaths[:4]}, 128) == 100
-
-
 def test_cs2_adapter():
     m = parse_dem("match.dem", parser=FakeDemoParser())
-    assert m.meta["map_name"] == "de_mirage" and m.meta["game"] == "CS2"
+    assert m.meta["map_name"] == "de_mirage"
     assert m.rounds["winner"].to_list() == ["T", "CT"]
     assert m.rounds["reason"].to_list() == ["t_elimination", "defused"]
     assert m.rounds["site"].to_list() == [None, "B"]
@@ -57,6 +49,9 @@ def test_cs2_adapter():
     assert m.kills["flasher_id"].null_count() == 4
     # Event ids are strings and tick ids are integers in demoparser2; they must match up.
     assert set(m.kills["victim_id"]) <= set(m.players["player_id"])
+    first = m.players.row(0, named=True)
+    assert (first["smokes"], first["flashes"], first["fires"], first["primary"]) == (1, 2, 0, "rifle")
+    assert m.players.filter("has_bomb")["player_id"].n_unique() == 1
     assert m.bomb["action"].to_list() == ["plant", "defuse"]
 
 
@@ -65,7 +60,7 @@ def test_cs2_demo_runs_through_the_whole_pipeline(model):
     from cs2eval.wpa import accounting_error, analyze
     a = analyze(parse_dem("match.dem", parser=FakeDemoParser()), model)
     assert accounting_error(a) < 1e-9
-    assert "trained on CS:GO" in to_html(a) and "(pass)" in to_markdown(a)
+    assert "Eval graph" in to_html(a) and "(pass)" in to_markdown(a)
 
 
 def test_unsupported_file(tmp_path):

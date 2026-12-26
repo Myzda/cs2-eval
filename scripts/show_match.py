@@ -6,7 +6,7 @@ from pathlib import Path
 import plotly.graph_objects as go
 import polars as pl
 
-from cs2eval.cs2 import load_match
+from cs2eval.demo import load_match
 
 src, out = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "reports/figures/kill_positions.png")
 m = load_match(src)

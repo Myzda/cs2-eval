@@ -15,12 +15,6 @@ CT, T, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
 COLORS = {"T": T, "CT": CT}
 REASONS = {"t_elimination": "all CTs eliminated", "ct_elimination": "all Ts eliminated",
            "exploded": "bomb exploded", "defused": "bomb defused", "time": "time ran out"}
-GAME_NOTE = {
-    "CS2": "The win-probability model was trained on CS:GO professional matches, so treat values "
-           "for this CS2 demo as approximate.",
-    "CS:GO": "This is a CS:GO match, the same game the win-probability model was trained on.",
-}
-
 
 def clock(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
@@ -119,8 +113,7 @@ def to_markdown(a: Analysis) -> str:
     t0, s0, t1, s1 = final_score(a)
     players, grid = _wide(a)
     out = [f"# Example match: {t0} {s0}\u2013{s1} {t1} on {m['map_name']}", "",
-           f"{m.get('event') or ''} \u00b7 {m.get('date') or 'date unknown'} \u00b7 map id `{m['map_id']}`", "",
-           GAME_NOTE[m["game"]], "",
+           f"{m.get('event') or ''} \u00b7 map id `{m['map_id']}`", "",
            "WPA is in rounds: +1.00 means the player's actions added one full round win. "
            "Each kill is worth the same to the attacker as it costs the victim.", "",
            "## Players", "",
@@ -238,7 +231,7 @@ def to_html(a: Analysis) -> str:
     return f"""<!DOCTYPE html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>{title} · cs2-eval</title>
 <style>{CSS}</style><script>{get_plotlyjs()}</script></head><body><main>
-<h1>{title}</h1><p class=muted>{sub}</p><p class=muted>{GAME_NOTE[m['game']]}</p>
+<h1>{title}</h1><p class=muted>{sub}</p>
 <h2>Players</h2><p>WPA is in rounds: +1.00 means a player's actions added one full round win.
 A kill gives the attacker what it costs the victim.</p>
 <div class=card><table><tr><th class=l>Player</th><th class=l>Team</th><th>K</th><th>D</th><th>WPA</th>

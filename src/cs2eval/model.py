@@ -9,7 +9,8 @@ import lightgbm as lgb
 import numpy as np
 import polars as pl
 
-from .state import FEATURES, Sites
+from .geometry import Geometry
+from .state import FEATURES
 
 ASSETS = Path(__file__).parent / "assets"
 CATEGORICAL = ["map_name", "bomb_site"]
@@ -37,9 +38,9 @@ def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
 
 
 class WinProbModel:
-    def __init__(self, booster: lgb.Booster, categories: dict, sites: Sites,
+    def __init__(self, booster: lgb.Booster, categories: dict, geo: Geometry,
                  platt: tuple[float, float] | None = None, info: dict | None = None):
-        self.booster, self.categories, self.sites = booster, categories, sites
+        self.booster, self.categories, self.geo = booster, categories, geo
         self.platt, self.info = platt, info or {}
 
     def predict(self, df: pl.DataFrame) -> np.ndarray:
@@ -55,8 +56,7 @@ class WinProbModel:
         folder.mkdir(parents=True, exist_ok=True)
         self.booster.save_model(str(folder / "wp_model.txt"))
         (folder / "wp_model.json").write_text(json.dumps({
-            "features": FEATURES, "categories": self.categories, "sites": self.sites,
-            "platt": self.platt, "info": self.info}, indent=1))
+            "features": FEATURES, "categories": self.categories, "platt": self.platt, "info": self.info}, indent=1))
 
     @classmethod
     def load(cls, folder: Path = ASSETS) -> "WinProbModel":
@@ -64,4 +64,4 @@ class WinProbModel:
         if meta["features"] != FEATURES:
             raise ValueError("The saved model uses different features: run python -m cs2eval.train")
         return cls(lgb.Booster(model_file=str(folder / "wp_model.txt")), meta["categories"],
-                   meta["sites"], meta["platt"], meta["info"])
+                   Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"])

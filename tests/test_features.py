@@ -5,12 +5,13 @@ import pytest
 
 from cs2eval.dataset import match_states
 from cs2eval.state import replay
-from cs2eval.train import split_by_date
-from fakes import CT_IDS, SITES, T_IDS, bomb, damage, kill, snapshot, tiny_match
+from cs2eval.geometry import Geometry, match_moves
+from cs2eval.train import newest_matches
+from fakes import CT_IDS, GEO, T_IDS, bomb, damage, kill, snapshot, tiny_match
 
 
 def steps(m):
-    [(_, s)] = replay(m, SITES)
+    [(_, s)] = replay(m, GEO)
     return s
 
 
@@ -18,8 +19,10 @@ def test_start_state():
     f = steps(tiny_match())[0].after
     assert (f["t_alive"], f["ct_alive"], f["t_hp"], f["ct_defusers"]) == (5, 5, 500, 1)
     assert f["secs_since_plant"] == -1 and f["bomb_site"] == "none"
+    assert (f["t_smokes"], f["t_flashes"], f["ct_awps"], f["ct_rifles"]) == (5, 10, 1, 4)
+    assert f["t_near_a"] == 5 and f["t_near_b"] == 0
     assert f["t_dist_a"] == 300 and f["ct_dist_a"] == 400
-    assert math.isclose(f["t_dist_b"], math.dist((400, 300), (1000, 0)))
+    assert math.isclose(f["t_dist_b"], math.dist((400, 300), (3000, 0)))
 
 
 def test_time_samples_every_five_seconds():
@@ -58,7 +61,7 @@ def test_plant_and_rules():
 
 
 def test_dataset_rows(match, model):
-    df = match_states(match, model.sites)
+    df = match_states(match, model.geo)
     assert df["round_num"].n_unique() == match.rounds.height
     assert df.group_by("round_num").agg(pl.col("t_win").n_unique())["t_win"].max() == 1
     assert df["t_alive"].is_between(0, 5).all() and df["ct_alive"].is_between(1, 5).all()
@@ -66,11 +69,43 @@ def test_dataset_rows(match, model):
     assert df["t_dist_a"].drop_nulls().min() >= 0
 
 
-@pytest.mark.parametrize("share", [0.5, 0.8])
-def test_split_never_shares_a_match_or_date(share):
-    df = pl.DataFrame({"match_id": [str(i // 3) for i in range(60)],
-                       "date": [f"2022-01-{1 + i // 6:02d}" for i in range(60)]})
-    old, new, cut = split_by_date(df, share)
-    assert old.height + new.height == 60 and new.height
-    assert not set(old["match_id"]) & set(new["match_id"])
-    assert old["date"].max() < cut <= new["date"].min()
+def test_bomb_follows_the_carrier_and_drops():
+    carrier = T_IDS[1]  # starts at (100, 300)
+    s = [x for x in steps(tiny_match(kills=[kill(1, 100, CT_IDS[0], carrier)])) if x.event][0]
+    assert s.before["bomb_down"] == 0 and s.after["bomb_down"] == 1
+    assert s.after["bomb_dist_a"] == pytest.approx(math.dist((100, 300), (0, 0)))
+
+
+def test_plant_without_a_callout_uses_the_closest_site():
+    s = steps(tiny_match(bomb=[bomb(640, "plant", T_IDS[0], site=None)]))
+    assert next(x for x in s if x.kind == "plant").after["bomb_site"] == "A"
+
+
+def test_learned_distances_go_around_walls():
+    """Players walk a U shape; the ends are close in a straight line but far on foot."""
+    path = [(100 * i, 0) for i in range(11)] + [(1000, 100 * i) for i in range(1, 6)]
+    path += [(1000 - 100 * i, 500) for i in range(1, 11)]
+    rows = [{**snapshot(1, 32 * t)[0], "x": float(x), "y": float(y)} for t, (x, y) in enumerate(path)]
+    plant = {**bomb(5000, "plant", T_IDS[0]), "x": 0.0, "y": 500.0}
+    geo = Geometry.from_moves([match_moves(tiny_match(bomb=[plant], snaps=rows))])
+    d = geo.distances("de_test", 0.0, 0.0, 0.0)["A"]
+    assert 2000 < d < 3200  # 500 in a straight line, 2500 on foot
+    assert geo.distances("de_test", 9999.0, 0.0, 0.0) == {}
+
+
+def test_real_map_geometry(model, tmp_path):
+    maps = model.geo.maps
+    assert len(maps) >= 7
+    for cells in maps.values():
+        assert len(cells) > 400
+        for site in "AB":  # every map has a known A and B site
+            assert min(d.get(site, 1e9) for d in cells.values()) == 0
+    model.geo.save(tmp_path / "g.parquet")
+    assert Geometry.load(tmp_path / "g.parquet").maps == maps
+
+
+def test_newest_matches_are_held_out_whole():
+    df = pl.DataFrame({"match_id": [str(2391000 + i // 3) for i in range(60)]})
+    old, new = newest_matches(df, 0.2)
+    assert old.height == 48 and new.height == 12
+    assert old["match_id"].cast(int).max() < new["match_id"].cast(int).min()

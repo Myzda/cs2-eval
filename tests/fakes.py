@@ -1,12 +1,26 @@
 """A small hand-made match, and a stand-in for demoparser2.DemoParser that serves it."""
 
+import math
+
 import pandas as pd
 
 from cs2eval.tables import Match
 
 T_IDS = [f"7656119800000000{i}" for i in range(5)]
 CT_IDS = [f"7656119800000001{i}" for i in range(5)]
-SITES = {"de_test": {"A": (0.0, 0.0, 0.0), "B": (1000.0, 0.0, 0.0)}}
+
+
+class FlatMap:
+    """An open map with straight-line distances: site A at (0, 0), site B at (3000, 0)."""
+
+    def covering(self, match):
+        return self
+
+    def distances(self, map_name, x, y, z):
+        return {"A": math.dist((x, y), (0, 0)), "B": math.dist((x, y), (3000, 0))}
+
+
+GEO = FlatMap()
 
 
 def person(prefix, pid):
@@ -18,7 +32,9 @@ def snapshot(rn, tick, dead=(), hp=None):
     return [{"round_num": rn, "tick": tick, "player_id": p, "name": f"p{p[-2:]}", "side": s,
              "alive": p not in dead, "hp": 0 if p in dead else (hp or {}).get(p, 100), "armor": 100,
              "helmet": True, "defuser": s == "CT" and i == 0, "equip": 4000,
-             "x": 100.0 * i, "y": 300.0 if s == "T" else 400.0, "z": 0.0}
+             "x": 100.0 * i, "y": 300.0 if s == "T" else 400.0, "z": 0.0, "smokes": 1, "flashes": 2,
+             "hes": 0, "fires": 1, "primary": "awp" if i == 0 else "rifle",
+             "has_bomb": s == "T" and i == 1 and p not in dead}
             for s, ids in (("T", T_IDS), ("CT", CT_IDS)) for i, p in enumerate(ids)]
 
 
@@ -37,7 +53,7 @@ def tiny_match(kills=(), damages=(), bomb=(), winner="T", reason="time", end=640
     r = {"round_num": 1, "start_tick": 0, "freeze_end_tick": 0, "end_tick": end, "winner": winner,
          "reason": reason, "plant_tick": plant, "site": "A" if plant else None, "t_score": 0,
          "ct_score": 0, "t_team": "Reds", "ct_team": "Blues"}
-    meta = {"source": "test", "game": "CS2", "match_id": "m", "map_id": "m", "map_name": "de_test",
+    meta = {"match_id": "m", "map_id": "m", "map_name": "de_test",
             "date": "2024-01-01", "tick_rate": 64.0, "match_name": "m"}
     return Match.from_rows(meta, {"rounds": [r], "kills": list(kills), "damages": list(damages),
                                   "bomb": list(bomb), "players": snaps or snapshot(1, 0)})
@@ -55,17 +71,17 @@ class FakeDemoParser:
     def parse_header(self):
         return {"map_name": "de_mirage", "server_name": "Fake Cup"}
 
-    def list_game_events(self):
-        return ["round_freeze_end", "round_end", "player_death", "player_hurt", "bomb_planted",
-                "bomb_defused"]
-
     @staticmethod
     def _who(prefix, pid):
         return {f"{prefix}_steamid": pid, f"{prefix}_name": pid and f"p{pid[-2:]}",
                 f"{prefix}_team_num": None if pid is None else 2 if pid in T_IDS else 3,
                 f"{prefix}_X": 1.0, f"{prefix}_Y": 2.0, f"{prefix}_Z": 3.0}
 
-    def parse_event(self, name, *, player=None, other=None):
+    def parse_events(self, names, *, player=None, other=None):
+        # Like the real parser: events that never happened are left out of the result.
+        return [(n, self._event(n)) for n in names if n != "bomb_exploded"]
+
+    def _event(self, name):
         w, dead = {"is_warmup_period": False}, []
         for i, victim in enumerate(CT_IDS):
             dead.append({"tick": 1100 + 100 * i, "weapon": "ak47", "headshot": True,
@@ -100,5 +116,7 @@ class FakeDemoParser:
                                  "has_helmet": True, "has_defuser": team == 3, "current_equip_value": 4500,
                                  "is_alive": alive, "team_num": team,
                                  "team_rounds_total": int(team == 2 and t >= 3000),
-                                 "team_clan_name": "Reds" if team == 2 else "Blues"})
+                                 "team_clan_name": "Reds" if team == 2 else "Blues",
+                                 "inventory": ["Knife", "AK-47", "Smoke Grenade", "Flashbang", "Flashbang"]
+                                 + (["C4 Explosive"] if p == T_IDS[2] else [])})
         return pd.DataFrame(rows)
