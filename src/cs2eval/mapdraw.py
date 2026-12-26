@@ -22,7 +22,7 @@ from .model import ASSETS
 UNIT = 8          # game units per pixel
 MARGIN = 20       # pixels around the map
 # Maps with one playable floor above another: height that separates them.
-FLOORS = {"de_nuke": -495.0, "de_vertigo": 11700.0}
+FLOORS = {"de_nuke": -495.0, "de_vertigo": 11700.0, "de_train": -50.0}
 GROUND, WALL = np.array([[44, 47, 52], [84, 89, 97]]), (128, 134, 144)
 
 

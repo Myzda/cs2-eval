@@ -37,9 +37,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if a.cmd == "replay":
         from .replay import from_demo, pack, standalone
+        from .valvemaps import fetch
         try:
             if a.demo.suffix != ".dem":
                 raise ValueError("a replay needs the original .dem file")
+            fetch()
             page = standalone(pack(from_demo(a.demo)))
         except ValueError as e:
             print(f"Could not read {a.demo.name}: {e}", file=sys.stderr)

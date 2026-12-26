@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import bz2
+import gzip
+import json
 import re
 import secrets
 import shutil
@@ -27,7 +29,8 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from .replay import WEB, standalone
+from .replay import WEB, pack, standalone
+from .valvemaps import fetch, improve
 
 SAMPLE = Path(__file__).parent / "assets" / "sample_replay.json.gz"
 MAX_BYTES = 1500 * 1024**2     # of one demo, also after unpacking
@@ -145,6 +148,9 @@ def create_app(keep_hours: float = 24, max_bytes: int = MAX_BYTES) -> Starlette:
                 while True:
                     await asyncio.sleep(300)
                     jobs.expire()
+            sample = json.loads(gzip.decompress(SAMPLE.read_bytes()))
+            sample["drawing"] = improve(sample["map"], sample["drawing"])
+            jobs.path("sample").write_bytes(pack(sample))
             sweeper = asyncio.create_task(sweep())
             yield
             sweeper.cancel()
@@ -198,7 +204,7 @@ def create_app(keep_hours: float = 24, max_bytes: int = MAX_BYTES) -> Starlette:
     def find(req: Request) -> Path | None:
         id = req.path_params["id"]
         if id == "sample":
-            return SAMPLE
+            return req.app.state.jobs.path(id)
         job = req.app.state.jobs.state.get(id)
         return req.app.state.jobs.path(id) if job and job["status"] == "ready" else None
 
@@ -224,6 +230,7 @@ def create_app(keep_hours: float = 24, max_bytes: int = MAX_BYTES) -> Starlette:
 
 def run(host: str, port: int, keep_hours: float, browser: bool) -> None:
     import uvicorn
+    fetch()
     url = f"http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}/"
     print(f"cs2-eval is running at {url}  (Ctrl+C to stop)")
     if browser:

@@ -3,6 +3,7 @@
 import base64
 import bz2
 import gzip
+import io
 import json
 import time
 
@@ -11,7 +12,7 @@ import polars as pl
 import pytest
 from starlette.testclient import TestClient
 
-from cs2eval import mapdraw, server
+from cs2eval import mapdraw, server, valvemaps
 from cs2eval.replay import _changes, _pack, standalone
 
 
@@ -66,6 +67,24 @@ def test_floors_are_split():
     assert mapdraw._label("TopofMid") == "Top of Mid" and mapdraw._label("CTSpawn") == "CT Spawn"
 
 
+def test_valve_images_replace_the_drawing(replay, monkeypatch, tmp_path):
+    from PIL import Image
+    monkeypatch.setenv(valvemaps.OFF, "0")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    drawn = replay["drawing"]
+    assert valvemaps.improve("de_inferno", drawn) is drawn  # nothing downloaded: keep the drawing
+    valvemaps.folder().mkdir(parents=True)
+    im = Image.new("RGBA", (1024, 1024))
+    im.paste((90, 90, 90, 255), (100, 200, 900, 1000))
+    im.save(valvemaps.folder() / "de_inferno-default.png")
+    f = valvemaps.improve("de_inferno", drawn)["floors"][0]
+    assert f["x"] == round(-2087 + 92 * 4.9) and f["y"] == round(3870 - 192 * 4.9)
+    assert f["labels"] == drawn["floors"][0]["labels"]
+    monkeypatch.setattr(valvemaps, "SHA512", "wrong")
+    monkeypatch.setattr(valvemaps.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"tampered"))
+    assert valvemaps.fetch() is False
+
+
 def test_single_file_replay():
     page = standalone(server.SAMPLE.read_bytes())
     assert "/*REPLAY*/null" not in page and len(page) > 100_000
@@ -92,7 +111,7 @@ def test_site():
     with TestClient(server.create_app(max_bytes=20_000)) as web:
         assert "Choose a demo" in web.get("/").text
         assert web.get("/r/sample/").status_code == 200
-        assert web.get("/r/sample/data").content == server.SAMPLE.read_bytes()
+        assert json.loads(gzip.decompress(web.get("/r/sample/data").content))["map"] == "de_inferno"
         assert "attachment" in web.get("/r/sample/replay.html").headers["content-disposition"]
         assert web.get("/r/nope/data").status_code == web.get("/api/demos/nope").status_code == 404
         assert web.post("/api/demos", content=b"x" * 30_000).status_code == 413
@@ -107,4 +126,4 @@ def test_site():
             time.sleep(0.1)
         assert job["status"] == "failed" and "not a CS2 demo" in job["error"]
         assert web.get(f"/r/{r.json()['id']}/data").status_code == 404
-        assert not list(web.app.state.jobs.folder.iterdir())  # nothing is left behind
+        assert [p.name for p in web.app.state.jobs.folder.iterdir()] == ["sample.replay"]  # nothing is left behind

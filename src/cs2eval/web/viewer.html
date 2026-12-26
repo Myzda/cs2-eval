@@ -90,7 +90,7 @@ function disc(g,x,y,r,c){g.beginPath();g.arc(x,y,Math.max(r,0),0,7);g.fillStyle=
 function text(g,s,x,y,c,size=11,w=500){g.font=`${w} ${size}px system-ui,sans-serif`;g.textAlign='center';g.lineWidth=3;g.strokeStyle='rgba(15,17,19,.85)';g.lineJoin='round';g.strokeText(s,x,y);g.fillStyle=c;g.fillText(s,x,y)}
 function drawMap(){
  const[g,w,h]=fit($('cv'));g.clearRect(0,0,w,h);place(w,h);const k=view.k,pr=Math.max(5.5,Math.min(11,58*k));
- floors.forEach((f,i)=>g.drawImage(f.img,view.o[i][0],view.o[i][1],f.w*k,f.h*k));
+ g.globalAlpha=D.drawing.opacity||1;floors.forEach((f,i)=>g.drawImage(f.img,view.o[i][0],view.o[i][1],f.w*k,f.h*k));g.globalAlpha=1;
  for(const f of floors)for(const[s,x,y]of f.labels){const o=view.o[floors.indexOf(f)],X=o[0]+(x-f.x)*k,Y=o[1]+(f.y-y)*k;
   if(s==='A'||s==='B')text(g,s,X,Y+8,'rgba(255,255,255,.55)',24,700);else if(names&&w>520)text(g,s,X,Y+4,'rgba(200,206,214,.5)',10)}
  for(const[kind,a,b,x,y,z]of R.areas)if(t>=a&&t<b){const[X,Y]=pt(x,y,z),grow=Math.min(1,(t-a)/.6),fade=Math.min(1,(b-t)/1.2);

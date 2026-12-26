@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import os
+
 import pytest
 
 from cs2eval.demo import load_match
 from cs2eval.model import WinProbModel
 from cs2eval.wpa import analyze
 
+os.environ["CS2EVAL_DRAWN_MAPS"] = "1"  # tests must not depend on a download
 SAMPLE = sorted((Path(__file__).parents[1] / "samples").iterdir())[0]
 
 
