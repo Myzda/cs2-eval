@@ -61,12 +61,14 @@
   "map_name": [
    "de_ancient",
    "de_anubis",
+   "de_cache",
    "de_dust2",
    "de_inferno",
    "de_mirage",
    "de_nuke",
    "de_overpass",
    "de_train",
+   "de_tuscan_d",
    "de_vertigo"
   ],
   "bomb_site": [
@@ -78,21 +80,21 @@
  "platt": null,
  "info": {
   "trained_on": "professional CS2 matches",
-  "train_matches": 652,
-  "train_maps": 890,
-  "test_from": "2394148",
+  "train_matches": 2921,
+  "train_maps": 4243,
+  "test_from": "2398504",
   "params": {
-   "num_leaves": 31,
+   "num_leaves": 63,
    "min_child_samples": 1000,
    "learning_rate": 0.08
   },
-  "trees": 209,
+  "trees": 313,
   "networks": 3,
   "test": {
-   "log_loss": 0.434,
-   "brier": 0.146,
-   "auc": 0.8701,
-   "ece": 0.0132
+   "log_loss": 0.4242,
+   "brier": 0.1421,
+   "auc": 0.8778,
+   "ece": 0.0118
   }
  }
 }
