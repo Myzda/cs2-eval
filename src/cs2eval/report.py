@@ -16,6 +16,26 @@ COLORS = {"T": T, "CT": CT}
 REASONS = {"t_elimination": "all CTs eliminated", "ct_elimination": "all Ts eliminated",
            "exploded": "bomb exploded", "defused": "bomb defused", "time": "time ran out"}
 
+# Damage events name the base weapon only, so an M4A1-S hit says "m4a1" and a USP-S hit "hkp2000".
+WEAPONS = {
+    "ak47": "AK-47", "m4a1": "M4", "m4a1_silencer": "M4A1-S", "m4a1_silencer_off": "M4A1-S",
+    "m4a4": "M4A4", "awp": "AWP", "galilar": "Galil AR", "famas": "FAMAS", "aug": "AUG",
+    "sg556": "SG 553", "ssg08": "SSG 08", "g3sg1": "G3SG1", "scar20": "SCAR-20",
+    "glock": "Glock-18", "usp_silencer": "USP-S", "usp_silencer_off": "USP-S",
+    "hkp2000": "USP-S or P2000", "p250": "P250", "deagle": "Desert Eagle", "elite": "Dual Berettas",
+    "fiveseven": "Five-SeveN", "tec9": "Tec-9", "cz75a": "CZ75-Auto", "revolver": "R8 Revolver",
+    "mac10": "MAC-10", "mp9": "MP9", "mp7": "MP7", "mp5sd": "MP5-SD", "ump45": "UMP-45", "p90": "P90",
+    "bizon": "PP-Bizon", "nova": "Nova", "xm1014": "XM1014", "mag7": "MAG-7", "sawedoff": "Sawed-Off",
+    "m249": "M249", "negev": "Negev", "hegrenade": "HE grenade", "inferno": "fire",
+    "molotov": "molotov", "incgrenade": "incendiary grenade", "flashbang": "flashbang",
+    "smokegrenade": "smoke grenade", "decoy": "decoy", "taser": "Zeus", "world": "fall damage",
+}
+
+
+def weapon_name(raw: str) -> str:
+    return "knife" if "knife" in raw or raw == "bayonet" else WEAPONS.get(raw, raw)
+
+
 def clock(seconds: float) -> str:
     return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
@@ -26,7 +46,7 @@ def describe(e: dict) -> str:
         return f"{who} plants the bomb" + (f" at {e['site']}" if e["site"] else "")
     if e["kind"] == "defuse":
         return f"{who} defuses the bomb"
-    weapon = f" ({e['weapon']}{', headshot' if e['headshot'] else ''})" if e["weapon"] else ""
+    weapon = f" ({weapon_name(e['weapon'])}{', headshot' if e['headshot'] else ''})" if e["weapon"] else ""
     if e["actor_id"] is None or e["actor_id"] == e["victim_id"]:
         return f"{e['victim']} {'dies' if e['kind'] == 'kill' else 'takes damage'} without an attacker{weapon}"
     mate = "teammate " if e["actor_side"] == e["victim_side"] else ""

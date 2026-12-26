@@ -97,3 +97,10 @@ def test_report_escapes_player_names(match, model):
     m.players = m.players.with_columns(name=pl.lit(evil))
     m.kills = m.kills.with_columns(attacker_name=pl.lit(evil), victim_name=pl.lit(evil))
     assert evil not in to_html(analyze(m, model))
+
+
+def test_weapon_names(analysis):
+    from cs2eval.report import WEAPONS, weapon_name
+    assert weapon_name("knife_karambit") == "knife" and weapon_name("m4a1_silencer") == "M4A1-S"
+    used = {w for w in analysis.events["weapon"].drop_nulls() if "knife" not in w and w != "bayonet"}
+    assert used <= set(WEAPONS)
