@@ -7,6 +7,7 @@
 - [x] Defuses in progress are part of the state
 - [x] Eight groups of context features tested on unseen training matches; trading and positioning are used
 - [x] Map-winning model with economy, shown as a second bar
+- [x] Round model averaged with a small neural network
 - [x] Chess-style play labels in the replay, report and app
 
 ## Version 2: CS2 (done)

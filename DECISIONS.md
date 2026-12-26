@@ -32,7 +32,10 @@ One line of reasoning each.
 
 ## Model
 - **LightGBM** over XGBoost: native categories and missing values, small text model file.
-- **Monotone constraints** on players, HP, armor, equipment, weapons and grenades. Without them noise can make a kill look bad for the killer. Cross-validated cost is in reports/model.md.
+- **A small neural network is averaged with LightGBM.** Alone it is no better in cross-validation, but the average gains 0.0021 log loss. Averaging two LightGBM models gains only 0.0003, so the gain comes from the network being a different kind of model.
+- **The network runs in NumPy.** PyTorch is only needed for training.
+- **The network has no monotone constraints.** In 60 training matches, 0.04% of kills cost the killer's side more than a point, fewer than with LightGBM alone (0.11%).
+- **Monotone constraints** (LightGBM) on players, HP, armor, equipment, weapons and grenades. Without them noise can make a kill look bad for the killer. Cross-validated cost is in reports/model.md.
 - **Platt scaling only if it helps** on the newest 15% of training matches. Isotonic was rejected because its flat steps would give many events exactly zero WPA.
 
 ## Match-winning model

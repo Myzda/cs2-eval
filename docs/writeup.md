@@ -12,13 +12,13 @@ The data is 1,106 professional CS2 maps from three public datasets: 23,439 round
 
 ## The result
 
-LightGBM reached a log loss of 0.437 on the test maps. Logistic regression got 0.447 and the map's average T win rate 0.687.
+The model averages LightGBM and a small neural network. It reached a log loss of 0.434 on the test maps. LightGBM alone got 0.437, logistic regression 0.447 and the map's average T win rate 0.687.
 
-This is version 3. Version 1 was trained on CS:GO, because I could not find CS2 data at the time, and version 2 on CS2. Scored on the same moments, version 2 gets 0.448 and version 3 gets 0.446. Each step was real and each was small. Players alive, health and equipment decide most of a round.
+This is version 3. Version 1 was trained on CS:GO, because I could not find CS2 data at the time, and version 2 on CS2. Scored on the same moments, version 2 gets 0.448 and version 3 gets 0.443. Each step was real and each was small. Players alive, health and equipment decide most of a round.
 
 ![Calibration](../reports/figures/calibration.png)
 
-Calibration matters more than ranking here, because WPA is a difference between two probabilities. Predictions were 1.4 percentage points off on average, and a few points too high for T when T was ahead.
+Calibration matters more than ranking here, because WPA is a difference between two probabilities. Predictions were 1.3 percentage points off on average, and a few points too high for T when T was ahead.
 
 ## Eight ideas, two of them good
 
@@ -38,7 +38,7 @@ Economy found its place in a second model, which estimates the chance of winning
 
 ## What WPA says that kills do not
 
-Across 151 players with at least 75 test rounds, the WPA ranking and the kills-per-round ranking have a rank correlation of 0.69. Players who gain places under WPA tend to die less often and get kills at more decisive moments. The samples are only a few maps per player, so this compares two metrics; it does not rank players.
+Across 151 players with at least 75 test rounds, the WPA ranking and the kills-per-round ranking have a rank correlation of 0.71. Players who gain places under WPA tend to die less often and get kills at more decisive moments. The samples are only a few maps per player, so this compares two metrics; it does not rank players.
 
 Single plays also get chess-style labels, from brilliant to blunder. The hard part is blame. The model cannot say what the best move was, so a death only counts as a mistake if no teammate was in place to trade it.
 

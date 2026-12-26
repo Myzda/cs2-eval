@@ -58,7 +58,9 @@ Every test match was played after every training match. The test set has 4,639 r
 |---|---:|---:|---:|
 | T win rate of the map | 0.6871 | 0.2470 | 0.547 |
 | Logistic regression | 0.4469 | 0.1495 | 0.864 |
-| **LightGBM (used)** | **0.4369** | **0.1469** | **0.869** |
+| LightGBM | 0.4369 | 0.1469 | 0.869 |
+| Neural network | 0.4348 | 0.1461 | 0.870 |
+| **Both averaged (used)** | **0.4340** | **0.1460** | **0.870** |
 
 | Chance of winning the map | Log loss | Brier |
 |---|---:|---:|
@@ -69,7 +71,7 @@ Every test match was played after every training match. The test set has 4,639 r
 
 Lower log loss and Brier are better.
 
-**Compared with version 2**, on the 203,653 moments both can score, log loss went from 0.4482 to 0.4461. That is a gain of 0.0021 (95% interval 0.0012 to 0.0029): real, but small. Version 1, trained on CS:GO, scored 0.4554 on version 2's test moments. The table above also counts moments during a defuse, which version 2 could not see and which are easier.
+**Compared with version 2**, on the 203,653 moments both can score, log loss went from 0.4482 to 0.4430. That is a gain of 0.0053 (95% interval 0.0039 to 0.0066): real, but small. More than half of it comes from averaging LightGBM with a small neural network, which makes different mistakes. Version 1, trained on CS:GO, scored 0.4554 on version 2's test moments. The table above also counts moments during a defuse, which version 2 could not see and which are easier.
 
 ### What helped and what didn't
 
@@ -90,7 +92,7 @@ Players alive, health, armor and equipment already explain most of a round, so t
 
 ![Calibration](reports/figures/calibration.png)
 
-Predictions are 1.4 percentage points off on average. The weak spot is states the model thinks T is winning: when it says 60% to 90%, T wins about 3 to 5 points less often. CTs won more rounds in the test matches (55.6%) than in the training matches (51.5%), which may be part of the reason.
+Predictions are 1.3 percentage points off on average. The weak spot is states the model thinks T is winning: when it says 60% to 90%, T wins about 2 to 3 points less often. CTs won more rounds in the test matches (55.6%) than in the training matches (51.5%), which may be part of the reason.
 
 The parser was checked against the analysis that comes with one of the datasets: on 783 maps, 16,510 of 16,511 rounds have the same winner, start and number of kills. The one other round is missing from that analysis.
 
@@ -109,7 +111,7 @@ More detail:
 
 1. **Parse.** A demo becomes five tables: rounds, kills, damage, bomb events, and player state twice a second.
 2. **Replay.** Each round is replayed to get the state just before and just after every event, and every 5 seconds: players alive, HP, armor, equipment, weapons, grenades, time, score, the bomb, how far each side is from the bombsites on foot, who can trade whom, and who is watching whom.
-3. **Estimate.** LightGBM turns a state into P(T wins). It is constrained so that having more players, HP or equipment never lowers a side's chance.
+3. **Estimate.** LightGBM and a small neural network each turn a state into P(T wins), and their answers are averaged. LightGBM is constrained so that having more players, HP or equipment never lowers a side's chance.
 4. **Score.** An event is worth the change it caused. The acting player gets it and the victim loses the same amount. Kill credit is shared with teammates who damaged or flashed the victim.
 5. **Label.** A big gain is good, great or brilliant. A costly death is an inaccuracy, a mistake or a blunder, but only if no teammate was in place to trade it. A teammate who was in place and didn't take the trade gets a missed trade.
 6. **Balance the books.** Change between events (time passing, movement, the bomb timer) goes to an unattributed bucket. In every round, attributed plus unattributed equals the outcome minus the starting chance.
@@ -132,6 +134,7 @@ The chance of winning the map combines the exact value of the score, the chance 
 ## Reproduce the results
 
 ```bash
+pip install -e '.[train]'          # PyTorch, only needed for training
 python scripts/download_data.py    # about 2 hours and 520 GB of traffic; demos are deleted once parsed
 python -m cs2eval.dataset          # writes data/states.parquet and reports/dataset.md
 python -m cs2eval.groups           # writes reports/features.md: which groups of features help
