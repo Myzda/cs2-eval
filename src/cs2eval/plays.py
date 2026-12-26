@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 # label -> (sign, name, how it is earned)
 LABELS = {
-    "brilliant": ("!!", "Brilliant", "gained 20 points or more when the side had at most a 35% chance"),
+    "brilliant": ("!!", "Brilliant", "gained 35 points or more when the side had at most a 35% chance"),
     "great": ("!", "Great", "gained 20 points or more"),
     "good": ("\u2713", "Good", "gained 10 to 20 points"),
     "inaccuracy": ("?!", "Inaccuracy", "died with nobody in place to trade, costing 8 to 15 points"),
@@ -28,7 +28,7 @@ LABELS = {
     "miss": ("\u00d7", "Missed trade", "saw the enemy who had just killed a teammate and was close enough, "
                                        "but nobody killed them within 5 seconds"),
 }
-GREAT, GOOD, UNDERDOG = 0.20, 0.10, 0.35
+BRILLIANT, GREAT, GOOD, UNDERDOG = 0.35, 0.20, 0.10, 0.35
 BLUNDER, MISTAKE, INACCURACY, FAVOURITE = 0.20, 0.15, 0.08, 0.60
 MISS = 0.10  # the death has to matter
 SCHEMA = {"event_id": pl.Int64, "round_num": pl.Int64, "seconds": pl.Float64, "player_id": pl.String,
@@ -37,9 +37,9 @@ SCHEMA = {"event_id": pl.Int64, "round_num": pl.Int64, "seconds": pl.Float64, "p
 
 def gain_label(gain: float, before: float) -> str | None:
     """before: the acting side's win chance just before the play."""
-    if gain >= GREAT:
-        return "brilliant" if before <= UNDERDOG else "great"
-    return "good" if gain >= GOOD else None
+    if gain >= BRILLIANT and before <= UNDERDOG:
+        return "brilliant"
+    return "great" if gain >= GREAT else "good" if gain >= GOOD else None
 
 
 def loss_label(loss: float, before: float) -> str | None:

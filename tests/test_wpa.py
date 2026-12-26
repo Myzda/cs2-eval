@@ -109,7 +109,7 @@ def test_weapon_names(analysis):
 
 def test_play_labels():
     from cs2eval.plays import gain_label, loss_label
-    assert [gain_label(*x) for x in ((0.3, 0.2), (0.3, 0.5), (0.12, 0.5), (0.05, 0.5))] == ["brilliant", "great", "good", None]
+    assert [gain_label(*x) for x in ((0.4, 0.2), (0.3, 0.2), (0.12, 0.5), (0.05, 0.5))] == ["brilliant", "great", "good", None]
     assert [loss_label(*x) for x in ((0.3, 0.8), (0.3, 0.5), (0.1, 0.8), (0.02, 0.8))] == ["blunder", "mistake", "inaccuracy", None]
 
 

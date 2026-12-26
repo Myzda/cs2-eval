@@ -1,5 +1,14 @@
 # Progress
 
+## Version 3: context, map-winning model and 2D replay (done)
+
+- [x] 2D replay website, with Valve's radar images and drawn maps as fallback
+- [x] Demos parsed again to save money, loss streaks, view directions, sightings, ammo, smokes, fires and flashes
+- [x] Defuses in progress are part of the state
+- [x] Eight groups of context features tested on unseen training matches; trading and positioning are used
+- [x] Map-winning model with economy, shown as a second bar
+- [x] Chess-style play labels in the replay, report and app
+
 ## Version 2: CS2 (done)
 
 - [x] Found three CS2 sources on Hugging Face
@@ -13,7 +22,8 @@
 
 ## Ideas for later
 
-- Tell the model when a defuse is in progress
+- Team strength in the map-winning model
+- Real map geometry for lines of sight
 - Give credit for utility
 
 Version 1 (trained on CS:GO data from ESTA) is in the git history up to commit e717052.

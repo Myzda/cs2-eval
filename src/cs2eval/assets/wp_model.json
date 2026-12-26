@@ -42,16 +42,32 @@
   "t_awps",
   "ct_awps",
   "t_rifles",
-  "ct_rifles"
+  "ct_rifles",
+  "isolated_lead",
+  "mate_dist_lead",
+  "tradeable_lead",
+  "trade_open_lead",
+  "trade_secs_lead",
+  "crossfires_lead",
+  "behind_lead",
+  "pinch_lead",
+  "watching_lead",
+  "unwatched_lead",
+  "free_looks_lead",
+  "watch_bomb_lead",
+  "can_see_lead"
  ],
  "categories": {
   "map_name": [
    "de_ancient",
+   "de_anubis",
    "de_dust2",
    "de_inferno",
    "de_mirage",
    "de_nuke",
-   "de_overpass"
+   "de_overpass",
+   "de_train",
+   "de_vertigo"
   ],
   "bomb_site": [
    "A",
@@ -61,6 +77,21 @@
  },
  "platt": null,
  "info": {
-  "provisional": true
+  "trained_on": "professional CS2 matches",
+  "train_matches": 652,
+  "train_maps": 890,
+  "test_from": "2394148",
+  "params": {
+   "num_leaves": 31,
+   "min_child_samples": 1000,
+   "learning_rate": 0.08
+  },
+  "trees": 209,
+  "test": {
+   "log_loss": 0.4369,
+   "brier": 0.1469,
+   "auc": 0.8686,
+   "ece": 0.0141
+  }
  }
 }

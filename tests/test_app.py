@@ -25,6 +25,6 @@ def test_cli_missing_and_wrong_files(tmp_path):
 def test_app_shows_the_sample_report():
     app = AppTest.from_file(str(APP), default_timeout=60).run()
     assert not app.exception and not app.error
-    assert [s.value for s in app.subheader] == ["Players", "Key plays and blunders", "Eval graph", "WPA per round"]
+    assert [s.value for s in app.subheader] == ["Players", "Plays", "Biggest swings", "Eval graph", "WPA per round"]
     app.select_slider[0].set_value(3).run()
     assert not app.exception
