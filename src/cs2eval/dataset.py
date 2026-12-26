@@ -6,6 +6,7 @@ import argparse
 import json
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 
 import polars as pl
@@ -85,7 +86,8 @@ def main() -> None:
     folders = sorted(p.parent for p in (a.data / "parsed").glob("*/meta.json"))
     if not folders:
         raise SystemExit("No parsed maps found. Run scripts/download_data.py first.")
-    with ProcessPoolExecutor() as ex:
+    # spawn, not fork: Polars and LightGBM threads can deadlock in forked workers.
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         matches = list(ex.map(_slim, folders, chunksize=8))
         sites = site_centroids(matches)
         frames = list(ex.map(partial(_states, sites=sites), folders, chunksize=4))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,9 @@ from .wpa import accounting_error, analyze
 
 
 def _one(folder: Path) -> tuple[pl.DataFrame, float]:
-    a = analyze(Match.load(folder), WinProbModel.load())
+    model = WinProbModel.load()
+    model.booster.params["num_threads"] = 1  # one process per core already
+    a = analyze(Match.load(folder), model)
     r = a.rounds.select("round_num", "winner")
     won = (a.match.players.select("round_num", "player_id", "side").unique()
            .join(r, on="round_num").group_by("player_id")
@@ -31,7 +34,8 @@ def main() -> None:
     a = ap.parse_args()
     cut = WinProbModel.load().info["test_from"]
     man = pl.read_csv(a.data / "manifest.csv").filter((pl.col("status") == "ok") & (pl.col("date") >= cut))
-    with ProcessPoolExecutor() as ex:
+    # spawn, not fork: Polars and LightGBM threads can deadlock in forked workers.
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         res = list(ex.map(_one, [a.data / "parsed" / m for m in man["map_id"]], chunksize=2))
     df = (pl.concat([d for d, _ in res]).sort("player_id").group_by("player_id")
           .agg(pl.col("name").mode().sort().first(), pl.len().alias("maps"),
