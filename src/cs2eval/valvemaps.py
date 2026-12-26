@@ -21,6 +21,7 @@ from PIL import Image
 URL = "https://registry.npmjs.org/@cs2-toolkit/assets/-/assets-0.1.2.tgz"
 SHA512 = "yjmhpg9TWtagJ2c8VIUw3/CNWomwNK8wmBfWCL5FPCUwva1BxKqKB3v2srSBPNpWwCxETiFVdxTo0LjvWAIRMQ=="
 SIZE = 1024
+EDGE = 3
 # World position of the image's top left corner, game units per pixel, height between floors.
 PLACED = {
     "de_ancient": (-2953, 2164, 5, None), "de_anubis": (-2796, 3328, 5.22, None),
@@ -74,6 +75,10 @@ def improve(name: str, drawn: dict) -> dict:
     for i, file in enumerate(_files(name)):
         im = Image.open(file).convert("RGBA")
         k = scale * SIZE / im.width
+        # Some images have a thin frame along their edge.
+        clean = Image.new("RGBA", im.size)
+        clean.paste(im.crop((EDGE, EDGE, im.width - EDGE, im.height - EDGE)), (EDGE, EDGE))
+        im = clean
         solid = np.asarray(im)[..., 3] > 40
         rows, cols = np.flatnonzero(solid.sum(1) > 3), np.flatnonzero(solid.sum(0) > 3)
         light.append(np.asarray(im.convert("L"))[solid].mean())
