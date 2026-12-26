@@ -81,7 +81,8 @@ def write_report(df: pl.DataFrame, rounds: pl.DataFrame, dropped: dict, path: Pa
     out += ["", "## Rows by sampling reason", "", "| Reason | Rows |", "|---|---:|"]
     out += [f"| {k} | {n:,} |" for k, n in kinds.iter_rows()]
     out += ["", "## Training and test sets", "",
-            "HLTV match ids grow over time, so the test matches are all newer than the training matches.", "",
+            "HLTV match ids grow over time. `newest` is the main test: all its matches are newer than every other "
+            "match. `test` holds the tournament matches used to test earlier versions. No match is in two sets.", "",
             "| Set | Matches | Maps played | Rounds | T win rate | HLTV match ids |", "|---|---:|---:|---:|---:|---|"]
     out += [f"| {r['split']} | {r['matches']} | {r['maps']} | {r['rounds']:,} | {r['t_rate']:.1%} | "
             f"{r['lo']} to {r['hi']} |" for r in splits.iter_rows(named=True)]
@@ -89,12 +90,22 @@ def write_report(df: pl.DataFrame, rounds: pl.DataFrame, dropped: dict, path: Pa
     path.write_text("\n".join(out) + "\n")
 
 
+def read_manifests(data: Path) -> pl.DataFrame:
+    """The usable maps of both sources. Splits: train; newest, the main test, later than everything
+    else; test, the tournament matches that earlier versions were tested on."""
+    found = [pl.read_csv(p, infer_schema=False) for n in ("manifest.csv", "manifest_cs25k.csv") if (p := data / n).exists()]
+    man = pl.concat(found).filter(pl.col("status") == "ok")
+    tested = man.filter(pl.col("split") == "test")["match_id"].unique().to_list()
+    # Another map of a test match, from the other source, must not be trained on.
+    return man.with_columns(split=pl.when(pl.col("match_id").is_in(tested)).then(pl.lit("test")).otherwise("split"))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", type=Path, default=Path("data"))
     ap.add_argument("--report", type=Path, default=Path("reports/dataset.md"))
     a = ap.parse_args()
-    man = pl.read_csv(a.data / "manifest.csv", infer_schema=False).filter(pl.col("status") == "ok")
+    man = read_manifests(a.data)
     jobs = [(a.data / "parsed" / m, split) for m, split in man.sort("map_id").select("map_id", "split").iter_rows()]
     if not jobs:
         raise SystemExit("No parsed maps found. Run scripts/download_data.py first.")

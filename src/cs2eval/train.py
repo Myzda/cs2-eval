@@ -216,8 +216,12 @@ def main() -> None:
     a = ap.parse_args()
     df = pl.read_parquet(a.data / "states.parquet")
     geo = Geometry.load(ASSETS / "geometry.parquet")
-    train, test = df.filter(pl.col("split") == "train"), df.filter(pl.col("split") == "test")
+    train, test, earlier = (df.filter(pl.col("split") == s) for s in ("train", "newest", "test"))
+    del df
+    if test.is_empty():  # without the CounterStrike-25K matches
+        test, earlier = earlier, test
     assert train["match_id"].cast(pl.Int64).max() < test["match_id"].cast(pl.Int64).min()
+    assert not set(train["match_id"]) & set(earlier["match_id"])
     cats = {c: sorted(train[c].unique().to_list()) for c in CATEGORICAL}
     xtr, ytr = encode(train, cats), train["t_win"].to_numpy().astype(float)
     xte, yte = encode(test, cats), test["t_win"].to_numpy().astype(float)
@@ -272,6 +276,11 @@ def main() -> None:
     diffs = {"map T win rate": match_bootstrap(test, yte, p_map, p),
              "logistic regression": match_bootstrap(test, yte, p_lr, p),
              "LightGBM alone": match_bootstrap(test, yte, p_trees, p)}
+    y_old, old = earlier["t_win"].to_numpy().astype(float), {}
+    if len(y_old):
+        t, z = booster.predict(encode(earlier, cats)), network.logit(earlier)
+        old = {"LightGBM alone": scores(y_old, t), "Neural network alone": scores(y_old, sigmoid(z)),
+               "LightGBM and network averaged (used)": scores(y_old, model.predict(earlier))}
     model.info["test"] = {k: round(v, 4) for k, v in res[USED].items()}
     model.save(ASSETS)
     t_cv, z_cv = out_of_fold(train, xtr, cats, best, best_rounds)
@@ -288,7 +297,7 @@ def main() -> None:
                    f"HLTV match ids {d['match_id'].min()} to {d['match_id'].max()}")
     out = ["# Win-probability model", "", "Predicts P(T side wins the round) from one game state.", "",
            f"- Training: {n(train)}", f"- Test: {n(test)}",
-           "- Every test match is newer than every training match, and no match is in both sets.", "",
+           "- Every test match is newer than every training match, and no match is in two sets.", "",
            "## Results on the test set", "",
            "| Model | Log loss | Brier | AUC | Calibration error |", "|---|---:|---:|---:|---:|"]
     out += [f"| {k} | {v['log_loss']:.4f} | {v['brier']:.4f} | {v['auc']:.4f} | {v['ece']:.4f} |"
@@ -301,6 +310,13 @@ def main() -> None:
             "| Compared with | Log loss | Brier |", "|---|---|---|"]
     f = lambda t: f"{t[0]:+.4f} [{t[1]:+.4f}, {t[2]:+.4f}]"
     out += [f"| {k} | {f(v['log_loss'])} | {f(v['brier'])} |" for k, v in diffs.items()]
+    if old:
+        out += ["", "## Results on the earlier test", "",
+                f"The tournament matches that earlier versions were tested on: {n(earlier)}. They are not newer than all "
+                "training matches, but none of them is in the training set.", "",
+                "| Model | Log loss | Brier | AUC | Calibration error |", "|---|---:|---:|---:|---:|"]
+        out += [f"| {k} | {v['log_loss']:.4f} | {v['brier']:.4f} | {v['auc']:.4f} | {v['ece']:.4f} |"
+                for k, v in old.items()]
     out += ["", "## Calibration", "", "![Calibration](figures/calibration.png)", "",
             f"On the newest 15% of training matches, log loss was {raw_ll:.4f} uncalibrated and "
             f"{cal_ll:.4f} with cross-validated Platt scaling. "

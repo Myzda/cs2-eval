@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from download_data import FIELDS, HUB, QuotaReached, list_demos, open_url, write_manifest
 
 REPO, REV = "ArnieRamesh/CounterStrike-Dataset", "f0f49e53a7abd9e9c9c40482d12a8372c379de6d"
+NEWEST_FROM = 2398500  # later than every other match in the project: kept aside as the main test
 BASE = f"{HUB}/datasets/{REPO}/resolve/{REV}"
 
 
@@ -85,7 +86,7 @@ def main() -> None:
             "match_id", "map", "hltv_url").sort("match_id").iter_rows():
         m = re.search(r"/matches/(\d{7})/([^/?]+)", url)
         d = dict.fromkeys(FIELDS, "") | {
-            "repo": REPO, "file": f"labels/map={name}/match={mid}", "split": "train", "match_id": m[1],
+            "repo": REPO, "file": f"labels/map={name}/match={mid}", "split": "newest" if int(m[1]) >= NEWEST_FROM else "train", "match_id": m[1],
             "map_id": f"{m[1]}-{m[2]}-{name[3:]}", "map_name": name}
         if map_key(d["map_id"]) not in have:
             have.add(map_key(d["map_id"]))
