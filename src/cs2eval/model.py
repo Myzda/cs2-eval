@@ -39,9 +39,10 @@ def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
 
 class WinProbModel:
     def __init__(self, booster: lgb.Booster, categories: dict, geo: Geometry,
-                 platt: tuple[float, float] | None = None, info: dict | None = None):
+                 platt: tuple[float, float] | None = None, info: dict | None = None, match=None):
         self.booster, self.categories, self.geo = booster, categories, geo
         self.platt, self.info = platt, info or {}
+        self.match = match  # chance to win the map, see matchwin.py
 
     def predict(self, df: pl.DataFrame) -> np.ndarray:
         """P(T wins the round) for each row."""
@@ -63,5 +64,7 @@ class WinProbModel:
         meta = json.loads((folder / "wp_model.json").read_text())
         if meta["features"] != FEATURES:
             raise ValueError("The saved model uses different features: run python -m cs2eval.train")
+        from .matchwin import MatchModel
+        match = MatchModel.load(folder) if (folder / "match_model.json").exists() else None
         return cls(lgb.Booster(model_file=str(folder / "wp_model.txt")), meta["categories"],
-                   Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"])
+                   Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"], match)

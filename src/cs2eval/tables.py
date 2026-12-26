@@ -45,6 +45,8 @@ SCHEMAS: dict[str, dict[str, type]] = {
     },
 }
 
+EXTRAS = ("looks", "sightings", "utility", "shots", "ends", "eco")
+
 
 @dataclass
 class Match:
@@ -57,6 +59,7 @@ class Match:
     bomb: pl.DataFrame
     players: pl.DataFrame
     dropped_rounds: dict[str, int] = field(default_factory=dict)
+    extras: dict[str, pl.DataFrame] = field(default_factory=dict)  # see extras.py; may be empty
 
     @classmethod
     def from_rows(cls, meta: dict, rows: dict[str, list[dict]], dropped=None) -> "Match":
@@ -81,13 +84,16 @@ class Match:
                            schema={"round_num": INT, "new": INT})
         frames = {n: getattr(self, n).join(new, on="round_num", maintain_order="left")
                   .with_columns(round_num=pl.col("new")).select(list(SCHEMAS[n])) for n in SCHEMAS}
-        return Match(meta=self.meta, dropped_rounds={**self.dropped_rounds, "not_counted": gone}, **frames)
+        return Match(meta=self.meta, dropped_rounds={**self.dropped_rounds, "not_counted": gone},
+                     extras=self.extras, **frames)
 
     def save(self, folder: str | Path) -> None:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         for name in SCHEMAS:
             getattr(self, name).write_parquet(folder / f"{name}.parquet", compression="zstd")
+        for name, df in self.extras.items():
+            df.write_parquet(folder / f"{name}.parquet", compression="zstd")
         (folder / "meta.json").write_text(
             json.dumps({**self.meta, "dropped_rounds": self.dropped_rounds}, indent=1))
 
@@ -96,7 +102,8 @@ class Match:
         folder = Path(folder)
         meta = json.loads((folder / "meta.json").read_text())
         dropped = meta.pop("dropped_rounds", {})
-        return cls(meta=meta, dropped_rounds=dropped,
+        extras = {n: pl.read_parquet(folder / f"{n}.parquet") for n in EXTRAS if (folder / f"{n}.parquet").exists()}
+        return cls(meta=meta, dropped_rounds=dropped, extras=extras,
                    **{n: pl.read_parquet(folder / f"{n}.parquet") for n in SCHEMAS})
 
 

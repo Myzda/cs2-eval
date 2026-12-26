@@ -17,7 +17,9 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from .context import HELPS
 from .geometry import Geometry
+from .matchwin import MatchModel
 from .model import ASSETS, CATEGORICAL, WinProbModel, encode, logit, sigmoid
 from .state import FEATURES, LOADOUT
 
@@ -26,7 +28,8 @@ NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 # Without this, noise can make a kill look bad for the killer.
 _GOOD = ["alive", "hp", "armor", "equip", "helmets", *LOADOUT]
 MONOTONE = {**{f"t_{f}": 1 for f in _GOOD}, **{f"ct_{f}": -1 for f in _GOOD}, "ct_defusers": -1,
-            "defusing": -1, "defuse_secs_spare": -1}
+            "defusing": -1, "defuse_secs_spare": -1,
+            **{f"{s}_{f}": v for f in HELPS for s, v in (("t", 1), ("ct", -1))}}
 GRID = [dict(num_leaves=n, min_child_samples=m, learning_rate=0.08)
         for n in (7, 15, 31) for m in (200, 1000)]
 
@@ -113,6 +116,88 @@ def calibration_plot(y, preds: dict, path: Path) -> None:
     fig.write_image(path, scale=2)
 
 
+def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, x, cfg: dict, trees: int, p_test: np.ndarray,
+                    report: Path) -> MatchModel:
+    """Fit the map-winning model on training matches and write reports/match_model.md.
+
+    It learns from round predictions made by models that did not see the match."""
+    y, groups = train["t_win"].to_numpy().astype(float), train["match_id"].to_numpy()
+    p = np.empty(train.height)
+    for tr, va in GroupKFold(5, shuffle=True, random_state=7).split(x, y, groups):
+        p[va] = lgb.train(params(cfg), dataset(x[tr], y[tr]), trees).predict(x[va])
+    known = train["t_match_win"].is_not_null().to_numpy()
+    df, p = train.filter(known), p[known]
+    won = df["t_match_win"].to_numpy().astype(float)
+    weigh = lambda d: (1 / pl.Series(d.select(pl.len().over("map_id"))["len"])).to_numpy()  # each map counts the same
+    rounds = df.unique(["map_id", "round_num"])
+    overall = float(rounds["t_win"].mean())
+    # Side balance per map, pulled towards the average by 200 imaginary rounds.
+    sides = {m: (w + 200 * overall) / (n + 200) for m, w, n in rounds.group_by("map_name").agg(
+        pl.col("t_win").sum(), n=pl.len()).sort("map_name").iter_rows()}
+    model = MatchModel(sides).fit(df, p, won, weigh(df))
+
+    keep = test["t_match_win"].is_not_null().to_numpy()
+    t, pt = test.filter(keep), p_test[keep]
+    yt, w = t["t_match_win"].to_numpy().astype(float), weigh(t)
+    br = model.branches(t)
+    # A free-form model on the same information, to see whether the formula misses something.
+    cols = ["t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose", "t_money", "ct_money",
+            "t_equip", "ct_equip", "t_loss_streak", "ct_loss_streak"]
+    mat = lambda d, q: np.column_stack([d.select(cols).to_numpy(), q, model.predict(d, q)])
+    ids = df["match_id"].to_numpy()
+    free = dict(objective="binary", verbosity=-1, seed=7, num_leaves=7, min_child_samples=4000, learning_rate=0.03,
+                lambda_l2=20.0, num_threads=4)
+    cv = lgb.cv(free, lgb.Dataset(mat(df, p), won, weight=weigh(df)), 400, callbacks=[lgb.early_stopping(30, verbose=False)],
+                folds=list(GroupKFold(4, shuffle=True, random_state=7).split(p, won, ids)))
+    best = len(cv["valid binary_logloss-mean"])
+    lgbm = lgb.train(free, lgb.Dataset(mat(df, p), won, weight=weigh(df)), best).predict(mat(t, pt))
+    level = np.full(len(pt), 0.5)
+    fitted_score = MatchModel(sides).fit(df, np.full(len(p), overall), won, weigh(df))
+    fitted_score.beta = 0.0
+    preds = {
+        "Always 50%": level,
+        "Score only": fitted_score.combine(br, np.full(len(pt), overall), fitted_score.alpha, 0.0),
+        "Score and current round": model.combine(br, pt, model.alpha, 0.0),
+        "Score, current round and economy (used)": model.combine(br, pt),
+        "Free-form LightGBM on the same information": lgbm}
+    clip = lambda q: np.clip(q, 1e-6, 1 - 1e-6)
+    ll = lambda q: -(yt * np.log(clip(q)) + (1 - yt) * np.log(1 - clip(q)))
+    used = "Score, current round and economy (used)"
+    rng = np.random.default_rng(7)
+    names, inv = np.unique(t["match_id"].to_numpy(), return_inverse=True)
+    draws = rng.multinomial(len(names), np.ones(len(names)) / len(names), size=2000)
+    size = np.bincount(inv, w)
+
+    def versus(q):
+        d = (ll(preds[used]) - ll(q)) * w
+        boot = draws @ np.bincount(inv, d) / (draws @ size)
+        return d.sum() / w.sum(), *np.quantile(boot, [0.025, 0.975])
+
+    out = ["# Chance of winning the map", "",
+           f"Fitted on {df['map_id'].n_unique()} training maps, tested on {t['map_id'].n_unique()} newer maps "
+           f"({len(names)} matches). Every map counts the same.", "",
+           f"- An advantage counts {model.alpha:.2f} times what it would between two equal teams (in log odds).",
+           f"- $1,000 more gear for the team in the next round moves that round by {model.beta:.3f} in log odds. "
+           f"A full buy against a full eco ($15,000 or so) is worth "
+           f"{sigmoid(15 * model.beta) - 0.5:+.0%} in an even round.", "",
+           "| Model | Log loss | Brier | Used model minus this one (95% interval) |", "|---|---:|---:|---|"]
+    for k, q in preds.items():
+        d = "" if k == used else "{:+.4f} [{:+.4f}, {:+.4f}]".format(*versus(q))
+        out.append(f"| {k} | {np.average(ll(q), weights=w):.4f} | {np.average((q - yt) ** 2, weights=w):.4f} | {d} |")
+    q = preds[used]
+    out += ["", "## Calibration on the test maps", "", "| Predicted | Average prediction | Won | States | Maps |", "|---|---:|---:|---:|---:|"]
+    ids = t["map_id"].to_numpy()
+    for lo in np.arange(0, 1, 0.1):
+        i = (q >= lo) & (q < lo + 0.1 if lo < 0.89 else q <= 1)
+        if i.any():
+            out.append(f"| {lo:.0%} to {lo + 0.1:.0%} | {np.average(q[i], weights=w[i]):.0%} | {np.average(yt[i], weights=w[i]):.0%} "
+                       f"| {i.sum():,} | {len(set(ids[i]))} |")
+    report.write_text("\n".join(out) + "\n")
+    print("\n".join(out[4:14]))
+    model.info = {"maps": df["map_id"].n_unique(), "test_log_loss": round(float(np.average(ll(q), weights=w)), 4)}
+    return model
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", type=Path, default=Path("data"))
@@ -176,6 +261,7 @@ def main() -> None:
              "logistic regression": match_bootstrap(test, yte, p_lr, p)}
     model.info["test"] = {k: round(v, 4) for k, v in res["LightGBM"].items()}
     model.save(ASSETS)
+    fit_match_model(train, test, xtr, best, best_rounds, p, a.reports / "match_model.md").save(ASSETS)
     calibration_plot(yte, {"LightGBM": p, "logistic regression": p_lr},
                      a.reports / "figures/calibration.png")
 

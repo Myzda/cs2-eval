@@ -10,16 +10,21 @@ from pathlib import Path
 
 import polars as pl
 
+from .context import Duels, Sight, duel_counts, visits
 from .geometry import Geometry, match_moves
+from .matchwin import t_team_won
 from .model import ASSETS
-from .state import FEATURES, replay
+from .state import ALL_FEATURES, LOADOUT, replay
 from .tables import Match
 
+HOLDOUT = 0.2  # newest share of the training matches, used to choose features
+WHOLE = {f"{s}_{f}" for s in ("t", "ct") for f in ("alive", "hp", "armor", "equip", "helmets", *LOADOUT, "round_type")}
 STATE_SCHEMA = {
     "match_id": pl.String, "map_id": pl.String, "split": pl.String, "round_num": pl.Int64,
     "tick": pl.Int64, "kind": pl.String, "t_win": pl.Int8,
+    "t_match_win": pl.Int8, "t_score": pl.Int32, "ct_score": pl.Int32,  # for the match model
     **{f: pl.String if f in ("map_name", "bomb_site")
-       else pl.Float64 if "secs" in f or "dist" in f else pl.Int64 for f in FEATURES},
+       else pl.Int32 if f in WHOLE else pl.Float32 for f in ALL_FEATURES},
 }
 
 
@@ -27,19 +32,21 @@ def match_states(match: Match, geo: Geometry, split: str = "") -> pl.DataFrame:
     """States whose winner is already fixed by the rules are left out: WPA uses the rules
     there, and keeping them would flatter the model's metrics."""
     rows = []
-    for r, steps in replay(match, geo):
+    won = t_team_won(match)
+    for r, steps in replay(match, geo, befores=False):
         for s in steps:
             if s.decided_after is None:
                 rows.append({"match_id": match.meta["match_id"], "map_id": match.meta["map_id"],
                              "split": split, "round_num": r["round_num"],
                              "tick": s.tick, "kind": s.kind, "t_win": int(r["winner"] == "T"),
+                             "t_match_win": won.get(r["round_num"]),
                              **s.after})
     return pl.DataFrame(rows, schema=STATE_SCHEMA)
 
 
 def _moves(folder: Path):
     m = Match.load(folder)
-    return *match_moves(m), m.dropped_rounds
+    return *match_moves(m), visits(m), duel_counts(m), m.dropped_rounds
 
 
 def _states(job: tuple[Path, str]) -> pl.DataFrame:
@@ -95,8 +102,12 @@ def main() -> None:
     with ProcessPoolExecutor(mp_context=get_context("spawn")) as ex:
         moves = list(ex.map(_moves, [f for f, _ in jobs], chunksize=8))
         # Distances come from training matches only. A step seen once is likely a glitch.
-        geo = Geometry.from_moves([(s, p) for (s, p, _), (_, split) in zip(moves, jobs) if split == "train"],
-                                  min_count=2)
+        train = [m for m, (_, split) in zip(moves, jobs) if split == "train"]
+        geo = Geometry.from_moves([(m[0], m[1]) for m in train], min_count=2)
+        geo.sight = Sight.from_visits(pl.concat([m[2] for m in train]))
+        # Gun matchups come from the older matches only, so that the newest training matches
+        # stay unseen when features are compared (folders are sorted by match id).
+        geo.duels = Duels(sum(m[3] for m in train[:int(len(train) * (1 - HOLDOUT))]))
         ASSETS.mkdir(exist_ok=True)
         geo.save(ASSETS / "geometry.parquet")
         df = pl.concat(list(ex.map(_states, jobs, chunksize=4)))

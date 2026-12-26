@@ -10,8 +10,6 @@ eco        money, loss streaks and gear at every freeze end and round end, also 
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import polars as pl
 
 from .demo import PRIMARY_CLASS
@@ -31,10 +29,7 @@ def _list(v):
     return v if isinstance(v, (list, tuple)) or hasattr(v, "tolist") else []
 
 
-def read_extras(dem: str | Path, players: pl.DataFrame) -> dict[str, pl.DataFrame]:
-    from demoparser2 import DemoParser
-    parser = DemoParser(str(dem))
-
+def read_extras(parser, players: pl.DataFrame) -> dict[str, pl.DataFrame]:
     def table(props, ticks):
         df = parser.parse_ticks(props, ticks=ticks)
         if "inventory" in df:

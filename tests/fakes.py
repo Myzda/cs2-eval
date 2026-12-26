@@ -4,14 +4,25 @@ import math
 
 import pandas as pd
 
+from cs2eval.context import Sight
+from cs2eval.geometry import Geometry
 from cs2eval.tables import Match
 
 T_IDS = [f"7656119800000000{i}" for i in range(5)]
 CT_IDS = [f"7656119800000001{i}" for i in range(5)]
 
 
+class Open(Sight):
+    """No walls."""
+
+    def covering(self, match):
+        return self
+
+
 class FlatMap:
     """An open map with straight-line distances: site A at (0, 0), site B at (3000, 0)."""
+
+    sight, duels = Open({}, {}), Geometry({}).duels
 
     def covering(self, match):
         return self
@@ -79,9 +90,12 @@ class FakeDemoParser:
 
     def parse_events(self, names, *, player=None, other=None):
         # Like the real parser: events that never happened are left out of the result.
-        return [(n, self._event(n)) for n in names if n != "bomb_exploded"]
+        return [(n, self._event(n)) for n in names if n in self._rows()]
 
     def _event(self, name):
+        return pd.DataFrame(self._rows()[name])
+
+    def _rows(self):
         w, dead = {"is_warmup_period": False}, []
         for i, victim in enumerate(CT_IDS):
             dead.append({"tick": 1100 + 100 * i, "weapon": "ak47", "headshot": True,
@@ -90,7 +104,10 @@ class FakeDemoParser:
                          **self._who("assister", T_IDS[1] if i == 0 else None), **w})
         dead.append({**dead[0], "tick": 50, "is_warmup_period": True})
         dead.append({**dead[1], "tick": 1600})
-        rows = {
+        shot = {"tick": 1090, "weapon": "weapon_ak47", **self._who("user", T_IDS[0]), **w}
+        smoke = {"tick": 1050, "entityid": 7, "x": 5.0, "y": 0.0, "z": 0.0, **self._who("user", T_IDS[1]), **w}
+        return {
+            "weapon_fire": [shot], "smokegrenade_detonate": [smoke],
             "round_freeze_end": [{"tick": 1000, **w}, {"tick": 3000, **w}],
             "round_end": [{"tick": 1500, "winner": "T", "reason": "ct_killed", **w},
                           {"tick": 6000, "winner": "CT", "reason": "bomb_defused", **w}],
@@ -102,8 +119,7 @@ class FakeDemoParser:
                               **self._who("user", T_IDS[2]), **w}],
             "bomb_defused": [{"tick": 6000, "site": 401, "user_last_place_name": "BombsiteB",
                               **self._who("user", CT_IDS[3]), **w}],
-        }[name]
-        return pd.DataFrame(rows)
+        }
 
     def parse_ticks(self, props, *, players=None, ticks=None, prop_states=None):
         rows = []
@@ -117,6 +133,11 @@ class FakeDemoParser:
                                  "is_alive": alive, "team_num": team,
                                  "team_rounds_total": int(team == 2 and t >= 3000),
                                  "team_clan_name": "Reds" if team == 2 else "Blues",
+                                 "yaw": 90.0, "pitch": 0.0, "flash_duration": 0.0, "active_weapon_name": "AK-47",
+                                 "active_weapon_ammo": 30.0, "is_in_reload": False, "is_scoped": False,
+                                 "is_walking": False, "ducking": False, "balance": 1000, "cash_spent_this_round": 3000,
+                                 "approximate_spotted_by": [int(T_IDS[0])] if team == 3 and t < 1200 else [],
+                                 "ct_losing_streak": 1, "t_losing_streak": 1,
                                  "is_defusing": p == CT_IDS[3] and 5680 <= t < 6000,
                                  "last_place_name": "BombsiteB", "inventory": ["Knife", "AK-47", "Smoke Grenade", "Flashbang", "Flashbang"]
                                  + (["C4 Explosive"] if p == T_IDS[2] else [])})

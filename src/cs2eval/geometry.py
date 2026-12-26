@@ -15,6 +15,7 @@ import polars as pl
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
+from .context import CLASSES, BINS, Duels, Sight
 from .tables import Match
 
 CELL = 128.0      # game units; a running player covers about 125 per snapshot
@@ -78,10 +79,14 @@ def _map_distances(steps: pl.DataFrame, plants: pl.DataFrame, min_count: int) ->
 
 
 class Geometry:
-    """Distance to each bombsite from any position, per map."""
+    """What was learned about the maps: distance to each bombsite from any position, which spots
+    can see each other, and which guns win at which range."""
 
-    def __init__(self, maps: dict[str, dict[Cell, dict[str, float]]]):
+    def __init__(self, maps: dict[str, dict[Cell, dict[str, float]]], sight: Sight | None = None,
+                 duels: Duels | None = None):
         self.maps = maps
+        self.sight = sight or Sight({}, {})
+        self.duels = duels or Duels(np.zeros((len(CLASSES), len(CLASSES), len(BINS) + 1)))
         self._cache: dict[tuple, dict[str, float]] = {}
 
     @classmethod
@@ -97,7 +102,9 @@ class Geometry:
         """Itself, or for a map it does not know, one learned from this match alone."""
         if self.maps.get(match.meta["map_name"]):
             return self
-        return Geometry.from_moves([match_moves(match)])
+        out = Geometry.from_moves([match_moves(match)])
+        out.sight, out.duels = self.sight, self.duels
+        return out
 
     def distances(self, map_name: str, x: float, y: float, z: float) -> dict[str, float]:
         """{"A": units, "B": units}; a site that cannot be placed is missing."""
@@ -120,10 +127,14 @@ class Geometry:
                       for m, cells in self.maps.items() for c, d in sorted(cells.items())],
                      schema={"map_name": pl.String, "x": pl.Int16, "y": pl.Int16, "z": pl.Int16,
                              "a": pl.Float32, "b": pl.Float32}).write_parquet(path, compression="zstd")
+        if self.sight.maps:
+            self.sight.save(path.with_name("sight.parquet"))
+        self.duels.save(path.with_name("duels.json"))
 
     @classmethod
     def load(cls, path: Path) -> "Geometry":
         maps: dict[str, dict[Cell, dict[str, float]]] = {}
         for m, x, y, z, a, b in pl.read_parquet(path).iter_rows():
             maps.setdefault(m, {})[(x, y, z)] = {s: d for s, d in (("A", a), ("B", b)) if d is not None}
-        return cls(maps)
+        sight, duels = path.with_name("sight.parquet"), path.with_name("duels.json")
+        return cls(maps, Sight.load(sight) if sight.exists() else None, Duels.load(duels) if duels.exists() else None)

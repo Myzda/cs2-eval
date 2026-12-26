@@ -94,7 +94,6 @@ def choose(n_train: int, n_test: int, seed: int) -> list[dict]:
 
 def parse_and_save(dem: Path, row: dict, out: Path) -> dict:
     from cs2eval.demo import parse_dem
-    from cs2eval.extras import read_extras
     try:
         m = parse_dem(dem)
         m.meta |= {"match_id": row["match_id"], "map_id": row["map_id"], "match_name": row["map_id"][8:]}
@@ -103,9 +102,7 @@ def parse_and_save(dem: Path, row: dict, out: Path) -> dict:
         if m.rounds.height < 10:
             row["status"] = "rejected: fewer than 10 valid rounds"
         else:
-            m.save(out / "parsed" / row["map_id"])
-            for name, df in read_extras(dem, m.players).items():  # "eco" is last and marks the map as complete
-                df.write_parquet(out / "parsed" / row["map_id"] / f"{name}.parquet", compression="zstd")
+            m.save(out / "parsed" / row["map_id"])  # "eco" is written last
             row["status"] = "ok"
     except Exception as e:  # one bad file must not stop the run; it is recorded
         row["status"] = f"error: {type(e).__name__}: {e}"[:200]

@@ -7,12 +7,13 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterator
 
+from .context import CONTEXT, GROUPS, Context, round_feeds, with_looks
 from .geometry import Geometry
 from .tables import Match
 
 SIDES = ("t", "ct")
 LOADOUT = ("smokes", "flashes", "hes", "fires", "awps", "rifles")
-FEATURES = [
+BASE = [
     "map_name", "secs_since_freeze", "secs_since_plant", "bomb_planted", "bomb_site",
     # a defuse in progress: time it still needs, and bomb time left over once it is done
     "defusing", "defuse_secs_left", "defuse_secs_spare", "score_diff",
@@ -23,6 +24,9 @@ FEATURES = [
     "bomb_down", "bomb_dist_a", "bomb_dist_b",
     *[f"{s}_{f}" for f in LOADOUT for s in SIDES],
 ]
+KEPT: tuple[str, ...] = ()  # the groups in context.py that earned their place
+FEATURES = BASE + [f for g in KEPT for f in GROUPS[g]]
+ALL_FEATURES = BASE + CONTEXT
 NEAR = 1200.0  # game units of walking, about 5 seconds
 BOMB_WEAPONS = {"c4", "planted_c4"}
 BOMB_SECONDS = 40
@@ -47,8 +51,9 @@ class Step:
 
 
 class _Round:
-    def __init__(self, r: dict, map_name: str, tick_rate: float, geo: Geometry):
+    def __init__(self, r: dict, map_name: str, tick_rate: float, geo: Geometry, context: Context):
         self.r, self.map_name, self.rate, self.geo = r, map_name, tick_rate, geo
+        self.context = context
         self.players: dict[str, dict] = {}
         self.plant_tick: int | None = None
         self.site: str | None = None
@@ -68,9 +73,12 @@ class _Round:
                 if not p["alive"]:
                     new = old
             self.players[p["player_id"]] = new
+            if new["alive"] and new["has_bomb"] and self.plant_tick is None:
+                self.bomb_pos = (new["x"], new["y"], new["z"])
+        self.context.snapshot(rows[0]["tick"], self.players)
 
     def features(self, tick: int) -> dict:
-        f = dict.fromkeys(FEATURES, 0)
+        f = dict.fromkeys(BASE, 0)
         f["map_name"] = self.map_name
         f["secs_since_freeze"] = max(0.0, (tick - self.r["freeze_end_tick"]) / self.rate)
         planted = self.plant_tick is not None
@@ -103,7 +111,7 @@ class _Round:
             if s == "ct":
                 f["ct_defusers"] += p["defuser"]
             if p["has_bomb"]:
-                carried, self.bomb_pos = True, pos
+                carried = True
             for site, d in self.geo.distances(self.map_name, *pos).items():
                 key = f"{s}_dist_{site.lower()}"
                 if not f[key] <= d:  # also true when f[key] is NaN
@@ -113,7 +121,8 @@ class _Round:
             f["bomb_down"] = int(not carried)
             for site, d in self.geo.distances(self.map_name, *self.bomb_pos).items():
                 f[f"bomb_dist_{site.lower()}"] = d
-        return f
+        f |= self.context.features(tick, self.players, self.bomb_pos, planted)
+        return f | {"t_score": self.r["t_score"] or 0, "ct_score": self.r["ct_score"] or 0}
 
     def decided(self) -> float | None:
         if self.defused:
@@ -142,8 +151,11 @@ class _Round:
                 self.players[e["victim_id"]] = {**v, "hp": 0, "alive": False}
                 if self.defuse and self.defuse[0] == e["victim_id"]:
                     self.defuse = None
+                self.context.killed(e, e["tick"], self.players)
         elif kind == "plant":
             self.plant_tick, self.site = e["tick"], e["site"]
+            if e["x"] is not None:
+                self.bomb_pos = (e["x"], e["y"], e["z"])
             if self.site is None and e["x"] is not None:  # no callout at that spot: closest site
                 d = self.geo.distances(self.map_name, e["x"], e["y"], e["z"])
                 self.site = min(d, key=d.get) if d else None
@@ -163,10 +175,11 @@ def is_blast(e: dict, plant_tick: int | None, rate: float) -> bool:
         and e["tick"] >= plant_tick + BOMB_SECONDS * rate)
 
 
-def replay_round(match: Match, r: dict, tables: dict, geo: Geometry, every: float) -> Iterator[Step]:
+def replay_round(match: Match, r: dict, tables: dict, geo: Geometry, every: float, context: Context,
+                 befores: bool = True) -> Iterator[Step]:
     """Yield the start state, each event with its before/after states, and a state every few seconds."""
     rate = match.meta["tick_rate"]
-    st = _Round(r, match.meta["map_name"], rate, geo)
+    st = _Round(r, match.meta["map_name"], rate, geo, context)
     start, end = r["freeze_end_tick"], r["end_tick"]
     snaps = defaultdict(list)
     for p in tables["players"]:
@@ -212,20 +225,25 @@ def replay_round(match: Match, r: dict, tables: dict, geo: Geometry, every: floa
                     continue
             if kind == "defuse_stop" and (not st.defuse or st.defuse[0] != e["player_id"]):
                 continue  # the defuser was killed
-            before, dec = st.features(tick), st.decided()
+            st.context.advance(tick, st.players)  # what was seen and heard before this event
+            before, dec = st.features(tick) if befores else None, st.decided()
             st.apply(kind, e)
             yield Step(kind, tick, st.features(tick), before, e, dec, st.decided(),
                        dict(st.damage[e["victim_id"]]) if kind == "kill" else None)
 
 
-def replay(match: Match, geo: Geometry, every: float = SAMPLE_SECONDS) -> Iterator[tuple[dict, list[Step]]]:
+def replay(match: Match, geo: Geometry, every: float = SAMPLE_SECONDS,
+           befores: bool = True) -> Iterator[tuple[dict, list[Step]]]:
+    """befores=False skips the states just before events, which only WPA needs."""
     geo = geo.covering(match)
+    sight, feeds, looks = geo.sight.covering(match), round_feeds(match), with_looks(match)
     by_round = {}
     for name in ("kills", "damages", "bomb", "players"):
         groups = defaultdict(list)
-        for row in getattr(match, name).iter_rows(named=True):
+        for row in (looks if name == "players" else getattr(match, name)).iter_rows(named=True):
             groups[row["round_num"]].append(row)
         by_round[name] = groups
     for r in match.rounds.iter_rows(named=True):
         rn = r["round_num"]
-        yield r, list(replay_round(match, r, {n: g[rn] for n, g in by_round.items()}, geo, every))
+        yield r, list(replay_round(match, r, {n: g[rn] for n, g in by_round.items()}, geo, every,
+                                   Context(r, match.meta["map_name"], match.meta["tick_rate"], geo, sight, geo.duels, feeds[rn]), befores))

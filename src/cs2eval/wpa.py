@@ -10,6 +10,7 @@ from .model import WinProbModel
 from .state import BOMB_KINDS, FEATURES, SAMPLE_SECONDS, replay
 from .tables import Match
 
+MATCH_COLUMNS = ["map_name", "t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose"]
 BLUNDER_WP = 0.6  # a side this likely to win that then loses a big swing has blundered
 FLASH_SHARE = 0.15  # of a kill's value, when a teammate's flash blinded the victim
 
@@ -18,10 +19,11 @@ EVENTS = {"round_num": pl.Int64, "event_id": pl.Int64, "tick": pl.Int64, "second
           "victim_id": pl.String, "victim": pl.String, "victim_side": pl.String,
           "weapon": pl.String, "headshot": pl.Boolean, "site": pl.String, "hp": pl.Int64,
           "wp_before": pl.Float64, "wp_after": pl.Float64, "delta_t": pl.Float64,
+          "map_before": pl.Float64, "map_after": pl.Float64,  # chance that the team on T wins the map
           "t_alive": pl.Int64, "ct_alive": pl.Int64}
 LEDGER = {"round_num": pl.Int64, "event_id": pl.Int64, "player_id": pl.String, "name": pl.String,
           "side": pl.String, "role": pl.String, "acting": pl.Boolean, "value": pl.Float64}
-CURVE = {"round_num": pl.Int64, "seconds": pl.Float64, "wp": pl.Float64}
+CURVE = {"round_num": pl.Int64, "seconds": pl.Float64, "wp": pl.Float64, "map_wp": pl.Float64}
 ROUNDS = {"round_num": pl.Int64, "winner": pl.String, "reason": pl.String, "t_team": pl.String,
           "ct_team": pl.String, "t_score": pl.Int64, "ct_score": pl.Int64, "start_wp": pl.Float64,
           "outcome": pl.Float64, "attributed": pl.Float64, "unattributed": pl.Float64}
@@ -127,9 +129,21 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
                 fixed.append(s.decided_before)
             states.append(s.after)
             fixed.append(s.decided_after)
-    schema = {f: pl.String if f in ("map_name", "bomb_site") else pl.Float64 for f in FEATURES}
-    wp = model.predict(pl.DataFrame(states, schema=schema, strict=False)).tolist()
-    wp = iter([p if d is None else d for p, d in zip(wp, fixed)])
+    columns = [*FEATURES, *(c for c in MATCH_COLUMNS if c not in FEATURES)]
+    schema = {f: pl.String if f in ("map_name", "bomb_site") else pl.Float64 for f in columns}
+    # At the end of a round its last state is looked at once more, now with the result known.
+    ends, at = [], 0
+    for r, steps in replayed:
+        at += sum(1 + (s.before is not None) for s in steps)
+        ends.append((at - 1, 1.0 if r["winner"] == "T" else 0.0))
+    df = pl.DataFrame(states, schema=schema, strict=False)
+    wp = [p if d is None else d for p, d in zip(model.predict(df).tolist(), fixed)]
+    if model.match is not None and df.height:
+        map_wp = model.match.predict(df, wp).tolist()
+        map_end = iter(model.match.predict(df[[i for i, _ in ends]], [o for _, o in ends]).tolist())
+    else:
+        map_wp, map_end = [None] * len(wp), iter([None] * len(ends))
+    wp = iter(zip(wp, map_wp))
 
     rate = match.meta["tick_rate"]
     rounds, events, ledger, curve = [], [], [], []
@@ -143,13 +157,13 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
         for s in steps:
             sec = (s.tick - t0) / rate
             if s.before is None:
-                w = next(wp)
+                w, mw = next(wp)
                 start_wp = w if s.kind == "start" else start_wp
-                curve.append((rn, sec, w))
+                curve.append((rn, sec, w, mw))
                 continue
-            before, after, e = next(wp), next(wp), s.event
+            (before, map_before), (after, map_after), e = next(wp), next(wp), s.event
             delta = after - before
-            curve += [(rn, sec, before), (rn, sec, after)]
+            curve += [(rn, sec, before, map_before), (rn, sec, after, map_after)]
             bomb = s.kind in BOMB_KINDS
             who = "player" if bomb else "attacker"
             events.append({
@@ -159,6 +173,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
                 "victim_side": e.get("victim_side"), "weapon": e.get("weapon"),
                 "headshot": e.get("headshot"), "site": e.get("site"), "hp": e.get("hp"),
                 "wp_before": before, "wp_after": after, "delta_t": delta,
+                "map_before": map_before, "map_after": map_after,
                 "t_alive": s.after["t_alive"], "ct_alive": s.after["ct_alive"]})
             for pid, role, acting, value in _credits(s.kind, e, delta, s.damage_by, info):
                 name, side = info.get(pid, (None, None))
@@ -166,7 +181,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
             attributed += delta
             eid += 1
         end = (r["end_tick"] - t0) / rate
-        curve.append((rn, end, outcome))
+        curve.append((rn, end, outcome, next(map_end)))
         rounds.append({**{k: r[k] for k in ("round_num", "winner", "reason", "t_team", "ct_team",
                                             "t_score", "ct_score")},
                        "start_wp": start_wp, "outcome": outcome, "attributed": attributed,
@@ -179,7 +194,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
 def unattributed(curve: list[tuple], events: list[dict], rn: int) -> float:
     """WP change between events: added up from the gaps, not taken as the remainder, so that
     the accounting check is a real check."""
-    pts = [w for r, _, w in curve if r == rn]
+    pts = [w for r, _, w, _ in curve if r == rn]
     ev = [(e["wp_before"], e["wp_after"]) for e in events if e["round_num"] == rn]
     total, prev = 0.0, pts[0]
     for before, after in ev:

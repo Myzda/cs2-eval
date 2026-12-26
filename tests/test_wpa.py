@@ -9,7 +9,7 @@ from fakes import CT_IDS, GEO, T_IDS, bomb, damage, kill, tiny_match
 
 class HpModel:
     """A predictable model: T's share of total HP."""
-    geo = GEO
+    geo, match = GEO, None
 
     def predict(self, df):
         return (df["t_hp"] / (df["t_hp"] + df["ct_hp"])).fill_nan(0.5).to_numpy()

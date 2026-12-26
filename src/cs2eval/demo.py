@@ -104,7 +104,7 @@ def _defuse_attempts(parser, windows: list[tuple[int, int]]) -> list[dict]:
     return [d for d in out if d["stop"] - d["start"] >= MIN_DEFUSE]
 
 
-def parse_dem(path: str | Path, parser=None) -> Match:
+def parse_dem(path: str | Path, parser=None, extras: bool = True) -> Match:
     """Parse a CS2 demo. `parser` can be injected for tests."""
     path = Path(path)
     if parser is None:
@@ -217,7 +217,11 @@ def parse_dem(path: str | Path, parser=None) -> Match:
             "match_name": path.stem}
     if not rows["rounds"]:
         raise ValueError("no complete 5v5 rounds found. Only full 5v5 matches work, and the file must be complete")
-    return Match.from_rows(meta, rows, dropped).without_uncounted_rounds()
+    match = Match.from_rows(meta, rows, dropped).without_uncounted_rounds()
+    if extras:
+        from .extras import read_extras
+        match.extras = read_extras(parser, match.players)
+    return match
 
 
 def load_match(path: str | Path) -> Match:

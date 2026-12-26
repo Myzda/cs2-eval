@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from .context import ROUND_TYPES, buys, with_looks
 from .demo import TICK_RATE, parse_dem
 from .mapdraw import map_for
 from .model import WinProbModel
@@ -170,11 +171,30 @@ def _bomb(match: Match, r: dict, index: dict[str, int]) -> list:
     return out
 
 
+def _money(match: Match, index: dict[str, int]) -> dict[int, dict[int, list]]:
+    """Per round and player: [[frame, money], ...] at each change. The money at the very end of
+    a round already belongs to the next one."""
+    p = with_looks(match).join(match.rounds.select("round_num", "freeze_end_tick", "end_tick"), on="round_num")
+    p = p.filter(pl.col("balance").is_not_null() & (pl.col("tick") < pl.col("end_tick"))).sort("tick")
+    out: dict[int, dict[int, list]] = {}
+    for (rn, pid), g in p.group_by("round_num", "player_id", maintain_order=True):
+        spent = []
+        for t, v in g.select((pl.col("tick") - pl.col("freeze_end_tick")) // STEP, "balance").iter_rows():
+            if not spent or spent[-1][1] != v:
+                spent.append([t, v])
+        out.setdefault(rn, {})[index.get(pid)] = spent
+    return out
+
+
 def build(a: Analysis, parser) -> dict:
     m = a.match
     table = a.players().to_dicts()
     index = {p["player_id"]: i for i, p in enumerate(table)}
     frames, utility = _frames(parser, m, index), _utility(parser, m, index)
+    bought, money = buys(m), _money(m, index)
+    for rn, f in frames.items():
+        for p in f["players"]:
+            p["money"] = money.get(rn, {}).get(p["i"], [])
     rounds = []
     won = {r["round_num"]: r for r in a.rounds.iter_rows(named=True)}
     for r in m.rounds.iter_rows(named=True):
@@ -189,7 +209,10 @@ def build(a: Analysis, parser) -> dict:
             "n": rn, "winner": r["winner"], "reason": REASONS.get(r["reason"], r["reason"]),
             "score": [r["t_score"], r["ct_score"]], "teams": [r["t_team"] or "T", r["ct_team"] or "CT"],
             "seconds": round((r["end_tick"] - r["freeze_end_tick"]) / TICK_RATE, 2),
-            "curve": [[round(t, 2), round(w, 3)] for t, w in curve.select("seconds", "wp").iter_rows()],
+            # seconds, chance that T wins the round, chance that the team on T wins the map
+            "curve": [[round(t, 2), round(w, 3), None if mw is None else round(mw, 3)]
+                      for t, w, mw in curve.select("seconds", "wp", "map_wp").iter_rows()],
+            "buy": {s: [ROUND_TYPES[k], gear, cash] for s, (k, gear, cash) in bought[rn].items()},
             "unattributed": round(won[rn]["unattributed"], 3),
             "events": events, "bomb": _bomb(m, r, index), **frames[rn], **utility[rn]})
     grid = {(x["player_id"], x["round_num"]): x["wpa"] for x in a.player_rounds().iter_rows(named=True)}
