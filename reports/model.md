@@ -2,17 +2,17 @@
 
 Predicts P(T side wins the round) from one game state.
 
-- Training: 210 matches, 243 maps, 6,352 rounds, 278,313 states, 2021-01-19 to 2022-01-28
-- Test: 53 matches, 57 maps, 1,561 rounds, 70,048 states, 2022-01-29 to 2022-05-20
-- The split is by match date, on a date boundary. No match or round is in both sets.
+- Training: 652 matches, 890 maps, 18,800 rounds, 820,692 states, HLTV match ids 2367244 to 2393405
+- Test: 127 matches, 216 maps, 4,639 rounds, 203,653 states, HLTV match ids 2394148 to 2396003
+- Every test match is newer than every training match, and no match is in both sets.
 
 ## Results on the test set
 
 | Model | Log loss | Brier | AUC | Calibration error |
 |---|---:|---:|---:|---:|
-| Map T win rate | 0.6899 | 0.2484 | 0.4972 | 0.0045 |
-| Logistic regression | 0.4567 | 0.1525 | 0.8571 | 0.0198 |
-| LightGBM | 0.4462 | 0.1492 | 0.8629 | 0.0137 |
+| Map T win rate | 0.6875 | 0.2472 | 0.5483 | 0.0257 |
+| Logistic regression | 0.4583 | 0.1533 | 0.8579 | 0.0178 |
+| LightGBM | 0.4482 | 0.1508 | 0.8623 | 0.0156 |
 
 Lower is better except for AUC. Calibration error is the average gap between predicted and actual win rate over 20 bins.
 
@@ -22,14 +22,14 @@ LightGBM minus baseline, with 95% intervals from resampling whole test matches (
 
 | Baseline | Log loss | Brier |
 |---|---|---|
-| map T win rate | -0.2437 [-0.2616, -0.2266] | -0.0991 [-0.1063, -0.0924] |
-| logistic regression | -0.0105 [-0.0145, -0.0066] | -0.0033 [-0.0047, -0.0018] |
+| map T win rate | -0.2393 [-0.2507, -0.2272] | -0.0964 [-0.1009, -0.0917] |
+| logistic regression | -0.0101 [-0.0131, -0.0073] | -0.0025 [-0.0036, -0.0015] |
 
 ## Calibration
 
 ![Calibration](figures/calibration.png)
 
-On the newest 15% of training matches, log loss was 0.4585 uncalibrated and 0.4600 with cross-validated Platt scaling. That is not a useful gain, so no calibration step is used and the final model is refitted on all training matches.
+On the newest 15% of training matches, log loss was 0.4481 uncalibrated and 0.4485 with cross-validated Platt scaling. That is not a useful gain, so no calibration step is used and the final model is refitted on all training matches.
 
 ## Tuning
 
@@ -37,47 +37,53 @@ Four-fold cross-validation on the training set, grouped by match.
 
 | Leaves | Min rows per leaf | Trees | CV log loss |
 |---:|---:|---:|---:|
-| 7 | 200 | 225 | 0.4557 |
-| 7 | 1000 | 227 | 0.4558 |
-| 15 | 200 | 121 | 0.4550 (chosen) |
-| 15 | 1000 | 135 | 0.4552 |
-| 31 | 200 | 118 | 0.4553 |
-| 31 | 1000 | 104 | 0.4552 |
+| 7 | 200 | 534 | 0.4488 |
+| 7 | 1000 | 454 | 0.4487 |
+| 15 | 200 | 271 | 0.4482 |
+| 15 | 1000 | 288 | 0.4479 (chosen) |
+| 31 | 200 | 199 | 0.4480 |
+| 31 | 1000 | 174 | 0.4480 |
 
-Monotone constraints keep alive players, HP, armor, equipment, helmets and defusers from ever hurting the side that has them. CV log loss is 0.4550 with them and 0.4574 without.
+Monotone constraints keep alive players, HP, armor, equipment, helmets, defusers and grenades from ever hurting the side that has them. CV log loss is 0.4479 with them and 0.4486 without.
 
 ## Test log loss by map
 
 | Map | States | LightGBM | Logistic regression | Map T win rate |
 |---|---:|---:|---:|---:|
-| de_ancient | 4,996 | 0.4418 | 0.4478 | 0.6896 |
-| de_dust2 | 7,515 | 0.4155 | 0.4330 | 0.6832 |
-| de_inferno | 16,190 | 0.4796 | 0.4929 | 0.6904 |
-| de_mirage | 11,994 | 0.4705 | 0.4818 | 0.6919 |
-| de_nuke | 15,135 | 0.4147 | 0.4257 | 0.6802 |
-| de_overpass | 3,696 | 0.4662 | 0.4591 | 0.6898 |
-| de_vertigo | 10,522 | 0.4294 | 0.4371 | 0.7054 |
+| de_ancient | 32,937 | 0.4488 | 0.4583 | 0.6899 |
+| de_anubis | 16,477 | 0.4755 | 0.4838 | 0.6843 |
+| de_cache | 867 | 0.5812 | 0.5759 | 0.6912 |
+| de_dust2 | 30,782 | 0.4605 | 0.4705 | 0.6936 |
+| de_inferno | 32,083 | 0.4620 | 0.4744 | 0.6933 |
+| de_mirage | 37,473 | 0.4275 | 0.4406 | 0.6802 |
+| de_nuke | 32,373 | 0.4367 | 0.4464 | 0.6855 |
+| de_overpass | 20,661 | 0.4360 | 0.4410 | 0.6846 |
 
 ## Test results by moment in the round
 
 | Moment | States | LightGBM log loss | LightGBM AUC |
 |---|---:|---:|---:|
-| Freeze end | 1,561 | 0.6005 | 0.6940 |
-| First 30 s, no plant | 21,060 | 0.5356 | 0.7821 |
-| After 30 s, no plant | 39,096 | 0.4426 | 0.8624 |
-| Bomb planted | 9,892 | 0.2700 | 0.9393 |
+| Freeze end | 4,639 | 0.6042 | 0.7041 |
+| First 30 s, no plant | 57,675 | 0.5468 | 0.7763 |
+| After 30 s, no plant | 115,147 | 0.4440 | 0.8632 |
+| Bomb planted | 30,831 | 0.2798 | 0.9400 |
 
 ## What the model uses most
 
 | Feature | Share of gain |
 |---|---:|
-| ct_armor | 19.2% |
-| t_armor | 15.7% |
-| ct_equip | 14.6% |
-| t_equip | 10.7% |
-| t_helmets | 8.3% |
-| ct_hp | 8.2% |
-| t_hp | 7.5% |
+| ct_armor | 17.7% |
+| ct_equip | 13.4% |
+| t_equip | 13.4% |
+| t_armor | 13.3% |
+| t_hp | 9.2% |
+| ct_hp | 7.4% |
 | t_alive | 4.7% |
-| secs_since_plant | 3.1% |
-| ct_alive | 2.3% |
+| t_helmets | 3.9% |
+| ct_alive | 3.3% |
+| secs_since_plant | 2.7% |
+| t_rifles | 1.4% |
+| ct_rifles | 1.4% |
+| map_name | 1.0% |
+| bomb_dist_a | 0.8% |
+| score_diff | 0.8% |

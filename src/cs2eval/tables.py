@@ -69,6 +69,20 @@ class Match:
                                    maintain_order=True)
         return cls(meta=meta, dropped_rounds=dict(dropped or {}), **frames)
 
+    def without_uncounted_rounds(self) -> "Match":
+        """Drop rounds that never reached the scoreboard: knife rounds, and rounds replayed
+        after a restart. A later round then starts from the same total score, or a lower one."""
+        total = (self.rounds["t_score"] + self.rounds["ct_score"]).to_list()
+        keep = [n for i, n in enumerate(self.rounds["round_num"]) if all(t > total[i] for t in total[i + 1:])]
+        gone = self.rounds.height - len(keep)
+        if not gone:
+            return self
+        new = pl.DataFrame({"round_num": keep, "new": range(1, len(keep) + 1)},
+                           schema={"round_num": INT, "new": INT})
+        frames = {n: getattr(self, n).join(new, on="round_num", maintain_order="left")
+                  .with_columns(round_num=pl.col("new")).select(list(SCHEMAS[n])) for n in SCHEMAS}
+        return Match(meta=self.meta, dropped_rounds={**self.dropped_rounds, "not_counted": gone}, **frames)
+
     def save(self, folder: str | Path) -> None:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)

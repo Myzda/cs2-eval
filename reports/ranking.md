@@ -1,10 +1,10 @@
 # WPA ranking against kills per round
 
-Test-set matches only (57 maps from 2022-01-29). Players with at least 75 rounds: 86.
-These samples are small (a few maps each), so read this as a comparison of two metrics, not as a verdict on players.
+Test-set matches only (216 maps). Players with at least 75 rounds: 151.
+A few maps per player is a small sample, so read this as a comparison of two metrics, not as a verdict on players.
 
-- Rank correlation between the two rankings: **0.72**
-- Median rank difference: 12 places out of 86
+- Rank correlation between the two rankings: **0.67**
+- Median rank difference: 22 places out of 151
 
 ## What explains the differences
 
@@ -12,44 +12,44 @@ Rank correlation between each factor and the places a player gains under WPA:
 
 | Factor | Correlation |
 |---|---:|
-| Deaths per round (lower is better) | -0.39 |
-| Average WPA per kill | +0.32 |
-| Damage and assist WPA per round | +0.11 |
-| Share of rounds won | +0.03 |
+| Deaths per round (lower is better) | -0.34 |
+| Average WPA per kill | +0.38 |
+| Damage and assist WPA per round | -0.05 |
+| Share of rounds won | +0.01 |
 
 ## Top 10 by WPA per round
 
 | Player | Rounds | WPA rank | KPR rank | WPA/round | Kills/round | Deaths/round | WPA per kill | Damage and assist WPA/round | Rounds won |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Patsi | 76 | 1 | 6 | +0.060 | 0.82 | 0.55 | 0.119 | 0.064 | 63% |
-| Ax1Le | 97 | 2 | 1 | +0.057 | 0.86 | 0.56 | 0.109 | 0.073 | 61% |
-| broky | 299 | 3 | 9 | +0.051 | 0.81 | 0.51 | 0.108 | 0.033 | 57% |
-| degster | 76 | 4 | 37 | +0.042 | 0.66 | 0.39 | 0.109 | 0.028 | 63% |
-| sh1ro | 97 | 5 | 4 | +0.039 | 0.82 | 0.52 | 0.113 | 0.039 | 61% |
-| SunPayus | 81 | 6 | 14 | +0.034 | 0.75 | 0.58 | 0.130 | 0.034 | 53% |
-| NiKo | 210 | 7 | 10 | +0.031 | 0.80 | 0.68 | 0.108 | 0.066 | 55% |
-| saffee | 133 | 8 | 12 | +0.030 | 0.77 | 0.63 | 0.123 | 0.038 | 52% |
-| sjuush | 215 | 9 | 22 | +0.030 | 0.72 | 0.62 | 0.111 | 0.058 | 53% |
-| s1mple | 146 | 10 | 3 | +0.028 | 0.84 | 0.58 | 0.105 | 0.028 | 53% |
+| donk | 334 | 1 | 1 | +0.055 | 0.95 | 0.66 | 0.120 | 0.067 | 62% |
+| sh1ro | 334 | 2 | 2 | +0.044 | 0.84 | 0.50 | 0.116 | 0.039 | 62% |
+| MoDo | 102 | 3 | 48 | +0.042 | 0.69 | 0.56 | 0.126 | 0.035 | 43% |
+| molodoy | 162 | 4 | 3 | +0.041 | 0.83 | 0.54 | 0.118 | 0.030 | 52% |
+| xertioN | 485 | 5 | 17 | +0.038 | 0.74 | 0.64 | 0.109 | 0.071 | 55% |
+| ZywOo | 228 | 6 | 4 | +0.037 | 0.82 | 0.55 | 0.121 | 0.036 | 54% |
+| Grim | 250 | 7 | 28 | +0.035 | 0.72 | 0.68 | 0.115 | 0.063 | 47% |
+| koala | 101 | 8 | 26 | +0.030 | 0.72 | 0.60 | 0.116 | 0.055 | 46% |
+| Jame | 180 | 9 | 37 | +0.029 | 0.71 | 0.57 | 0.124 | 0.032 | 43% |
+| m0NESY | 611 | 10 | 10 | +0.027 | 0.76 | 0.59 | 0.124 | 0.034 | 50% |
 
 ## Rank much higher by WPA than by kills
 
 | Player | Rounds | WPA rank | KPR rank | WPA/round | Kills/round | Deaths/round | WPA per kill | Damage and assist WPA/round | Rounds won |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| JDC | 105 | 31 | 78 | +0.014 | 0.52 | 0.68 | 0.122 | 0.046 | 51% |
-| Snappi | 185 | 32 | 72 | +0.014 | 0.55 | 0.64 | 0.112 | 0.053 | 54% |
-| chopper | 76 | 44 | 83 | +0.006 | 0.49 | 0.59 | 0.113 | 0.039 | 63% |
-| degster | 76 | 4 | 37 | +0.042 | 0.66 | 0.39 | 0.109 | 0.028 | 63% |
-| Perfecto | 146 | 38 | 71 | +0.008 | 0.56 | 0.56 | 0.100 | 0.042 | 53% |
-| maden | 185 | 21 | 51 | +0.018 | 0.63 | 0.64 | 0.126 | 0.051 | 54% |
+| nettik | 198 | 17 | 106 | +0.024 | 0.61 | 0.67 | 0.125 | 0.069 | 51% |
+| Snax | 158 | 51 | 140 | +0.010 | 0.53 | 0.68 | 0.122 | 0.064 | 50% |
+| alex666 | 534 | 34 | 109 | +0.015 | 0.60 | 0.68 | 0.107 | 0.058 | 48% |
+| Jee | 425 | 54 | 125 | +0.009 | 0.58 | 0.60 | 0.122 | 0.031 | 49% |
+| MAJ3R | 256 | 47 | 115 | +0.011 | 0.60 | 0.59 | 0.109 | 0.052 | 54% |
+| oSee | 250 | 67 | 132 | +0.004 | 0.55 | 0.66 | 0.132 | 0.037 | 47% |
 
 ## Rank much lower by WPA than by kills
 
 | Player | Rounds | WPA rank | KPR rank | WPA/round | Kills/round | Deaths/round | WPA per kill | Damage and assist WPA/round | Rounds won |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| m0NESY | 210 | 59 | 17 | -0.002 | 0.74 | 0.65 | 0.119 | 0.024 | 55% |
-| jks | 79 | 73 | 31 | -0.015 | 0.67 | 0.65 | 0.104 | 0.040 | 61% |
-| k1to | 119 | 69 | 30 | -0.010 | 0.69 | 0.70 | 0.091 | 0.047 | 55% |
-| dupreeh | 306 | 56 | 21 | -0.000 | 0.73 | 0.65 | 0.092 | 0.051 | 49% |
-| dycha | 185 | 54 | 23 | +0.001 | 0.72 | 0.67 | 0.101 | 0.049 | 54% |
-| dexter | 130 | 75 | 45 | -0.015 | 0.65 | 0.69 | 0.088 | 0.046 | 54% |
+| Lake | 328 | 126 | 34 | -0.013 | 0.71 | 0.72 | 0.106 | 0.065 | 46% |
+| ryu | 98 | 131 | 39 | -0.015 | 0.70 | 0.68 | 0.106 | 0.043 | 40% |
+| malbsMd | 235 | 107 | 25 | -0.006 | 0.72 | 0.71 | 0.106 | 0.050 | 46% |
+| xiELO | 180 | 142 | 63 | -0.025 | 0.67 | 0.71 | 0.104 | 0.044 | 43% |
+| kl1m | 314 | 128 | 51 | -0.013 | 0.68 | 0.66 | 0.103 | 0.032 | 46% |
+| INS | 198 | 109 | 41 | -0.007 | 0.70 | 0.68 | 0.095 | 0.058 | 51% |

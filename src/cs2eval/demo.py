@@ -91,6 +91,8 @@ def parse_dem(path: str | Path, parser=None) -> Match:
         header = parser.parse_header()
     except Exception as e:  # demoparser2 raises its own type for broken or non-demo files
         raise ValueError(f"not a readable CS2 demo ({e})") from e
+    if str(header.get("map_name", "")).startswith("cs_"):
+        raise ValueError("hostage maps are not supported, only bomb maps (de_)")
 
     # One pass for all events. An event that never fired is simply missing from the result.
     # (round_end is added by demoparser2 and is not in list_game_events, so do not filter by it.)
@@ -181,7 +183,7 @@ def parse_dem(path: str | Path, parser=None) -> Match:
             "match_name": path.stem}
     if not rows["rounds"]:
         raise ValueError(f"No complete 5v5 rounds found in {path.name} (dropped: {dict(dropped)})")
-    return Match.from_rows(meta, rows, dropped)
+    return Match.from_rows(meta, rows, dropped).without_uncounted_rounds()
 
 
 def load_match(path: str | Path) -> Match:

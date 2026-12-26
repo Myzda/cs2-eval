@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "cs2-eval"
 version = "0.1.0"
-description = "Post-match Counter-Strike analysis: round win probability, WPA and match reports"
+description = "Post-match Counter-Strike 2 analysis: round win probability, WPA and match reports"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
@@ -20,7 +20,7 @@ dependencies = [
     "plotly==7.3.0",
     "kaleido==1.5.2",
     "streamlit==1.69.0",
-    "huggingface-hub==2.8.0",
+    "scipy==1.17.1",
 ]
 
 [project.optional-dependencies]

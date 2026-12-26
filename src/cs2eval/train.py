@@ -208,7 +208,7 @@ def main() -> None:
             "| Leaves | Min rows per leaf | Trees | CV log loss |", "|---:|---:|---:|---:|"]
     out += [f"| {c['num_leaves']} | {c['min_child_samples']} | {r} | {l:.4f}"
             f"{' (chosen)' if c is best else ''} |" for l, r, c in cv]
-    out += ["", "Monotone constraints keep alive players, HP, armor, equipment, helmets and defusers, grenades "
+    out += ["", "Monotone constraints keep alive players, HP, armor, equipment, helmets, defusers and grenades "
             f"from ever hurting the side that has them. CV log loss is {best_loss:.4f} with them and "
             f"{free_loss:.4f} without.", "", "## Test log loss by map", "",
             "| Map | States | LightGBM | Logistic regression | Map T win rate |", "|---|---:|---:|---:|---:|"]

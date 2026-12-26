@@ -1,56 +1,44 @@
 # Dataset
 
-Source: ESTA (CS:GO professional matches). One row per game state, taken at freeze end, after every kill, damage event and plant, and every 5 seconds.
+Source: professional CS2 demos. One row per game state, taken at freeze end, after every kill, damage event and plant, and every 5 seconds.
 States where the rules have already decided the round are excluded.
 
-- Rows: **348,361**
-- Maps played: **300** from 263 matches
-- Rounds: **7,913**
-- Dates: 2021-01-19 to 2022-05-20
-- T win rate over all rounds: 45.5%
-- Rounds dropped while parsing: bad_ticks 22
+- Rows: **1,024,345**
+- Maps played: **1106** from 779 matches
+- Rounds: **23,439**
+- T win rate over all rounds: 47.7%
+- Rounds dropped while parsing: knife 234, no_winner 24, not_counted 13, not_5v5 8
 
 ## By map
 
 | Map | Maps played | Rounds | Rows | T win rate |
 |---|---:|---:|---:|---:|
-| de_inferno | 61 | 1,649 | 76,128 | 46.1% |
-| de_nuke | 60 | 1,580 | 69,416 | 43.0% |
-| de_mirage | 52 | 1,389 | 58,323 | 47.2% |
-| de_dust2 | 45 | 1,141 | 48,172 | 45.0% |
-| de_overpass | 29 | 788 | 35,349 | 45.4% |
-| de_vertigo | 29 | 773 | 35,407 | 47.5% |
-| de_ancient | 16 | 406 | 17,711 | 45.3% |
-| de_train | 8 | 187 | 7,855 | 43.3% |
+| de_nuke | 205 | 4,483 | 191,687 | 45.1% |
+| de_mirage | 190 | 4,082 | 172,880 | 44.6% |
+| de_dust2 | 197 | 4,050 | 172,807 | 51.1% |
+| de_ancient | 170 | 3,609 | 160,281 | 46.6% |
+| de_inferno | 139 | 2,866 | 132,866 | 48.7% |
+| de_overpass | 113 | 2,410 | 107,319 | 45.2% |
+| de_anubis | 85 | 1,803 | 80,384 | 57.2% |
+| de_vertigo | 3 | 60 | 2,774 | 60.0% |
+| de_train | 3 | 56 | 2,480 | 44.6% |
+| de_cache | 1 | 20 | 867 | 45.0% |
 
 ## Rows by sampling reason
 
 | Reason | Rows |
 |---|---:|
-| damage | 152,348 |
-| time | 137,983 |
-| kill | 46,193 |
-| start | 7,913 |
-| plant | 3,924 |
+| damage | 455,215 |
+| time | 393,618 |
+| kill | 140,057 |
+| start | 23,439 |
+| plant | 12,016 |
 
-## Maps played per month
+## Training and test sets
 
-| Month | Maps played |
-|---|---:|
-| 2021-01 | 16 |
-| 2021-02 | 17 |
-| 2021-03 | 20 |
-| 2021-04 | 20 |
-| 2021-05 | 4 |
-| 2021-06 | 16 |
-| 2021-07 | 7 |
-| 2021-08 | 24 |
-| 2021-09 | 26 |
-| 2021-10 | 42 |
-| 2021-11 | 26 |
-| 2021-12 | 16 |
-| 2022-01 | 11 |
-| 2022-02 | 23 |
-| 2022-03 | 18 |
-| 2022-04 | 6 |
-| 2022-05 | 8 |
+HLTV match ids grow over time, so the test matches are all newer than the training matches.
+
+| Set | Matches | Maps played | Rounds | T win rate | HLTV match ids |
+|---|---:|---:|---:|---:|---|
+| train | 652 | 890 | 18,800 | 48.5% | 2367244 to 2393405 |
+| test | 127 | 216 | 4,639 | 44.4% | 2394148 to 2396003 |

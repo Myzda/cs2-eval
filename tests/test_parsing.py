@@ -3,7 +3,7 @@ import pytest
 
 from cs2eval.demo import load_match, parse_dem
 from cs2eval.tables import SCHEMAS, Match, drop_reason
-from fakes import FakeDemoParser
+from fakes import CT_IDS, T_IDS, FakeDemoParser, kill
 
 
 def test_tables(match):
@@ -61,6 +61,26 @@ def test_cs2_demo_runs_through_the_whole_pipeline(model):
     a = analyze(parse_dem("match.dem", parser=FakeDemoParser()), model)
     assert accounting_error(a) < 1e-9
     assert "Eval graph" in to_html(a) and "(pass)" in to_markdown(a)
+
+
+def test_rounds_that_did_not_count_are_dropped():
+    """A knife round leaves the score at 0-0, so the next round starts from the same total."""
+    r = {"start_tick": 0, "winner": "T", "reason": "t_elimination", "t_team": "Reds", "ct_team": "Blues"}
+    rounds = [{**r, "round_num": i + 1, "freeze_end_tick": 1000 * i, "end_tick": 1000 * i + 500,
+               "t_score": t, "ct_score": 0} for i, t in enumerate([0, 0, 1])]
+    kills = [kill(i, 1000 * i - 900, T_IDS[0], CT_IDS[0]) for i in (1, 2, 3)]
+    m = Match.from_rows({}, {"rounds": rounds, "kills": kills}, {"knife": 1}).without_uncounted_rounds()
+    assert m.rounds["round_num"].to_list() == [1, 2]
+    assert m.rounds["freeze_end_tick"].to_list() == [1000, 2000]
+    assert m.kills["tick"].to_list() == [1100, 2100] and m.kills["round_num"].to_list() == [1, 2]
+    assert m.dropped_rounds == {"knife": 1, "not_counted": 1}
+
+
+def test_hostage_maps_are_refused():
+    parser = FakeDemoParser()
+    parser.parse_header = lambda: {"map_name": "cs_italy"}
+    with pytest.raises(ValueError, match="hostage"):
+        parse_dem("match.dem", parser=parser)
 
 
 def test_unsupported_file(tmp_path):

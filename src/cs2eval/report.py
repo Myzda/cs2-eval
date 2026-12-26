@@ -134,7 +134,7 @@ def to_markdown(a: Analysis) -> str:
     t0, s0, t1, s1 = final_score(a)
     players, grid = _wide(a)
     out = [f"# Example match: {t0} {s0}\u2013{s1} {t1} on {m['map_name']}", "",
-           f"{m.get('event') or ''} \u00b7 map id `{m['map_id']}`", "",
+           f"Map id `{m['map_id']}`", "",
            "WPA is in rounds: +1.00 means the player's actions added one full round win. "
            "Each kill is worth the same to the attacker as it costs the victim.", "",
            "## Players", "",

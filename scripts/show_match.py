@@ -8,7 +8,7 @@ import polars as pl
 
 from cs2eval.demo import load_match
 
-src, out = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "reports/figures/kill_positions.png")
+src, out = sys.argv[1], Path(sys.argv[2] if len(sys.argv) > 2 else "reports/html/kill_positions.png")
 m = load_match(src)
 print(f"{m.meta['match_name']} {m.meta['map_name']} {m.meta['date']}")
 print(f"rounds: {m.rounds.height}  kills: {m.kills.height}  damages: {m.damages.height}  "

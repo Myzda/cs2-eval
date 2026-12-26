@@ -6,6 +6,7 @@ finished files are listed in data/manifest.csv and skipped. Set HF_TOKEN for a h
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import random
@@ -85,7 +86,8 @@ def choose(n_train: int, n_test: int, seed: int) -> list[dict]:
                 if (int(d["match_id"]) >= TEST_FROM) == (split == "test")]
         pool.sort(key=lambda d: d["map_id"])
         rng.shuffle(pool)
-        picked[split] = pool[:n]
+        # Later parts of a map split by a server restart, under a second naming style.
+        picked[split] = [d for d in pool[:n] if not re.search(r"-part\d$", d["map_id"])]
     ranked = [((i + 1) / len(p), d) for p in picked.values() for i, d in enumerate(p)]
     return [d for _, d in sorted(ranked, key=lambda x: (x[0], x[1]["map_id"]))]
 
@@ -109,6 +111,25 @@ def parse_and_save(dem: Path, row: dict, out: Path) -> dict:
     return row
 
 
+def mark_duplicates(rows: list[dict], out: Path) -> None:
+    """Some demos were uploaded twice under different names. Keep the first."""
+    import polars as pl
+    seen = {}
+    for r in sorted(rows, key=lambda r: r["map_id"]):
+        if r["status"] == "ok":
+            kills = pl.read_parquet(out / "parsed" / r["map_id"] / "kills.parquet", columns=["tick", "victim_id"])
+            first = seen.setdefault(hashlib.md5(str(kills.rows()).encode()).hexdigest(), r["map_id"])
+            if first != r["map_id"]:
+                r["status"] = f"rejected: same demo as {first}"
+
+
+def write_manifest(rows: list[dict], path: Path) -> None:
+    with path.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(sorted(rows, key=lambda r: (r["split"], r["map_id"])))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--train", type=int, default=900)
@@ -128,10 +149,7 @@ def main() -> None:
 
     def finish(job) -> None:
         rows.append(job.result())
-        with manifest.open("w", newline="") as fh:
-            w = csv.DictWriter(fh, FIELDS, lineterminator="\n")
-            w.writeheader()
-            w.writerows(sorted(rows, key=lambda r: (r["split"], r["map_id"])))
+        write_manifest(rows, manifest)
         r = rows[-1]
         print(f"{len(rows)} {r['split']} {r['map_id']} rounds={r['rounds']} {r['status']}", flush=True)
 
@@ -164,6 +182,8 @@ def main() -> None:
             finish(j)
     if not rows:
         sys.exit("Nothing was downloaded.")
+    mark_duplicates(rows, a.out)
+    write_manifest(rows, manifest)
 
 
 if __name__ == "__main__":
