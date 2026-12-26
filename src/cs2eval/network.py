@@ -8,6 +8,7 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import polars as pl
@@ -15,6 +16,7 @@ import polars as pl
 from .state import FEATURES
 
 HIDDEN, DROPOUT, RATE, DECAY, EPOCHS, BATCH = (256, 256), 0.5, 0.002, 0.1, 5, 2048
+CHUNK = 200_000  # rows handled at a time
 LIMIT = 6.0  # inputs further than this many standard deviations from the mean are cut off
 
 
@@ -36,6 +38,8 @@ class Inputs:
         return np.column_stack([df[f].cast(pl.Float64).fill_null(float("nan")).to_numpy() for f in names])
 
     def __call__(self, df: pl.DataFrame) -> np.ndarray:
+        if len(df) > CHUNK:  # the numbers take several times the room of the result while they are prepared
+            return np.concatenate([self(df[i:i + CHUNK]) for i in range(0, len(df), CHUNK)])
         x = self._numbers(df, self.numeric)
         missing = np.isnan(x)
         scaled = np.where(missing, 0.0, np.clip((x - self.mean) / self.std, -LIMIT, LIMIT))
@@ -44,11 +48,12 @@ class Inputs:
         return np.column_stack([scaled, flags, *known]).astype(np.float32)
 
 
-def _train(x: np.ndarray, y: np.ndarray, seed: int) -> list[np.ndarray]:
+def _train(x: np.ndarray | Path, y: np.ndarray, seed: int) -> list[np.ndarray]:
     import torch
     from torch import nn
     torch.set_num_threads(1)
     torch.manual_seed(seed)
+    x = np.load(x) if isinstance(x, Path) else x
     layers, width = [], x.shape[1]
     for h in HIDDEN:
         layers += [nn.Linear(width, h), nn.SiLU(), nn.Dropout(DROPOUT)]
@@ -78,18 +83,25 @@ class Network:
 
     @classmethod
     def fit(cls, df: pl.DataFrame, categories: dict[str, list[str]], seeds: int = 1) -> "Network":
-        return cls.fit_many([df], categories, seeds)[0]
+        return cls.fit_many(df, [np.arange(len(df))], categories, seeds)[0]
 
     @classmethod
-    def fit_many(cls, frames: list[pl.DataFrame], categories: dict, seeds: int = 1) -> list["Network"]:
-        """One network per data set, trained side by side."""
-        inputs = [Inputs.fit(df, categories) for df in frames]
-        with ProcessPoolExecutor(4, mp_context=get_context("spawn")) as ex:
-            jobs = [[ex.submit(_train, i(df), df["t_win"].to_numpy(), s) for s in range(seeds)]
-                    for i, df in zip(inputs, frames)]
+    def fit_many(cls, df: pl.DataFrame, parts: list[np.ndarray], categories: dict, seeds: int = 1) -> list["Network"]:
+        """One network per set of rows, trained side by side. The numbers go through files, because
+        copies for every process would not fit in memory."""
+        df = df.select(*FEATURES, "t_win")
+        with TemporaryDirectory() as tmp, ProcessPoolExecutor(4, mp_context=get_context("spawn")) as ex:
+            inputs, jobs = [], []
+            for k, rows in enumerate(parts):
+                part = df[rows]
+                inputs.append(Inputs.fit(part, categories))
+                np.save(Path(tmp) / f"{k}.npy", inputs[-1](part))
+                jobs.append([ex.submit(_train, Path(tmp) / f"{k}.npy", part["t_win"].to_numpy(), s) for s in range(seeds)])
             return [cls(i, [j.result() for j in js]) for i, js in zip(inputs, jobs)]
 
     def logit(self, df: pl.DataFrame) -> np.ndarray:
+        if len(df) > CHUNK:
+            return np.concatenate([self.logit(df[i:i + CHUNK]) for i in range(0, len(df), CHUNK)])
         x = self.inputs(df)
         out = np.zeros(len(x))
         for net in self.nets:

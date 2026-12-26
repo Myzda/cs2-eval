@@ -127,7 +127,7 @@ def out_of_fold(train: pl.DataFrame, x, cats: dict, cfg: dict, trees: int) -> tu
     p, z = np.empty(len(y)), np.empty(len(y))
     for tr, va in folds:
         p[va] = lgb.train(params(cfg), dataset(x[tr], y[tr]), trees).predict(x[va])
-    for (_, va), net in zip(folds, Network.fit_many([train[tr] for tr, _ in folds], cats)):
+    for (_, va), net in zip(folds, Network.fit_many(train, [tr for tr, _ in folds], cats)):
         z[va] = net.logit(train[va])
     return p, z
 
