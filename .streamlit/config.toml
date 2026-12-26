@@ -1,0 +1,3 @@
+[server]
+# Pro CS2 demos are often larger than the 200 MB default.
+maxUploadSize = 1024

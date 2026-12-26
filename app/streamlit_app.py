@@ -1,0 +1,81 @@
+"""Streamlit app: upload a demo or pick a sample, and see the report."""
+
+import tempfile
+from pathlib import Path
+
+import streamlit as st
+
+from cs2eval.cs2 import load_match
+from cs2eval.model import WinProbModel
+from cs2eval.report import (GAME_NOTE, clock, describe, final_score, round_figure, round_title,
+                            swing_size, swing_type, to_html)
+from cs2eval.wpa import analyze
+
+SAMPLES = sorted((Path(__file__).parents[1] / "samples").glob("*.json.xz"))
+
+st.set_page_config(page_title="cs2-eval", layout="wide")
+
+
+@st.cache_resource
+def model():
+    return WinProbModel.load()
+
+
+@st.cache_data(max_entries=4, show_spinner="Analyzing the match…")
+def run(name: str, data: bytes):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / Path(name).name
+        path.write_bytes(data)
+        a = analyze(load_match(path), model())
+    return a, to_html(a)
+
+
+st.title("cs2-eval")
+st.write("Rates every play in a match by how much it changed the chance of winning the round.")
+upload = st.file_uploader("Upload a CS2 demo (.dem)", type=["dem", "json", "xz"])
+sample = st.selectbox("Or pick a sample", SAMPLES, format_func=lambda p: p.name.split(".")[0])
+
+if upload is not None:
+    name, data = upload.name, upload.getvalue()
+elif sample is not None:
+    name, data = sample.name, sample.read_bytes()
+else:
+    st.stop()
+try:
+    a, page = run(name, data)
+except Exception as e:  # demoparser2 raises plain Exceptions on broken files
+    st.error(f"Could not analyze {name}: {e}")
+    st.stop()
+
+t0, s0, t1, s1 = final_score(a)
+st.header(f"{t0} {s0}\u2013{s1} {t1}")
+st.caption(f"{a.match.meta['map_name']} \u00b7 {a.match.meta.get('date') or 'date unknown'} \u00b7 "
+           + GAME_NOTE[a.match.meta["game"]])
+st.download_button("Download the full HTML report", page, f"{name.split('.')[0]}.html", "text/html")
+
+st.subheader("Players")
+st.dataframe(
+    [{"Player": p["name"], "Team": p["team"], "K": p["kills"], "D": p["deaths"],
+      "WPA": round(p["wpa"], 2), "Per round": round(p["wpa_per_round"], 3),
+      "Kills": round(p["from_kills"], 2), "Damage, assists": round(p["from_damage_assists"], 2),
+      "Bomb": round(p["from_bomb"], 2), "Dying": round(p["from_dying"], 2),
+      "Own goals": round(p["from_own_goals"], 2)} for p in a.players().iter_rows(named=True)],
+    hide_index=True)
+
+st.subheader("Key plays and blunders")
+st.dataframe(
+    [{"Type": swing_type(e), "Round": e["round_num"], "Time": clock(e["seconds"]),
+      "What happened": describe(e), "T win chance": f"{e['wp_before']:.0%} \u2192 {e['wp_after']:.0%}",
+      "Swing": swing_size(e)}
+     for e in a.swings().iter_rows(named=True)], hide_index=True)
+
+st.subheader("Eval graph")
+rounds = {r["round_num"]: r for r in a.rounds.iter_rows(named=True)}
+rn = st.select_slider("Round", list(rounds))
+st.write(round_title(rounds[rn]))
+st.plotly_chart(round_figure(a, rn))
+
+st.subheader("WPA per round")
+grid = a.player_rounds().join(a.players().select("player_id", "name"), on="player_id")
+st.dataframe(grid.with_columns(grid["wpa"].round(2)).pivot("round_num", index="name", values="wpa"),
+             hide_index=True)
