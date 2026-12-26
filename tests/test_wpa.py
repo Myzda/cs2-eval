@@ -1,0 +1,99 @@
+import polars as pl
+import pytest
+
+from cs2eval.model import WinProbModel
+from cs2eval.report import to_html, to_markdown
+from cs2eval.wpa import FLASH_SHARE, accounting_error, analyze
+from fakes import CT_IDS, SITES, T_IDS, bomb, damage, kill, tiny_match
+
+
+class HpModel:
+    """A predictable model: T's share of total HP."""
+    sites = SITES
+
+    def predict(self, df):
+        return (df["t_hp"] / (df["t_hp"] + df["ct_hp"])).fill_nan(0.5).to_numpy()
+
+
+def ledger(m):
+    a = analyze(m, HpModel())
+    assert accounting_error(a) < 1e-12
+    return a, {(r["player_id"], r["role"]): r["value"] for r in a.ledger.iter_rows(named=True)}
+
+
+def test_accounting_on_a_real_match(analysis):
+    assert accounting_error(analysis) < 1e-9
+    r = analysis.rounds
+    gap = r["attributed"] + r["unattributed"] - (r["outcome"] - r["start_wp"])
+    assert gap.abs().max() < 1e-9
+
+
+def test_model_is_sane(analysis, model):
+    assert analysis.curve["wp"].is_between(0, 1).all()
+    # A kill of an opponent never hurts the killer's side (monotone constraints).
+    kills = analysis.ledger.filter(pl.col("role") == "kill")
+    assert kills["value"].min() > -0.02
+    assert isinstance(model, WinProbModel)
+
+
+def test_players_and_swings(analysis):
+    p = analysis.players()
+    assert p.height >= 10 and p["team"].n_unique() == 2
+    assert p["wpa"].sum() == pytest.approx(analysis.ledger["value"].sum())
+    s = analysis.swings()
+    assert s.height == 10 and s["size"].is_sorted(descending=True)
+
+
+def test_kill_split_by_damage_and_flash():
+    m = tiny_match(damages=[damage(1, 100, T_IDS[0], CT_IDS[0], 40)],
+                   kills=[kill(1, 200, T_IDS[1], CT_IDS[0], flasher=T_IDS[2])])
+    a, led = ledger(m)
+    v = a.events.filter(pl.col("kind") == "kill")["delta_t"][0]
+    assert v > 0
+    assert led[T_IDS[2], "flash_assist"] == pytest.approx(v * FLASH_SHARE)
+    assert led[T_IDS[1], "kill"] == pytest.approx(v * (1 - FLASH_SHARE) * 0.6)
+    assert led[T_IDS[0], "damage_assist"] == pytest.approx(v * (1 - FLASH_SHARE) * 0.4)
+    assert led[CT_IDS[0], "death"] == pytest.approx(-v)
+
+
+def test_enemy_flash_gets_no_credit():
+    _, led = ledger(tiny_match(kills=[kill(1, 200, T_IDS[1], CT_IDS[0], flasher=CT_IDS[2])]))
+    assert (CT_IDS[2], "flash_assist") not in led
+
+
+def test_teamkill_and_fall_are_charged_to_the_right_player():
+    _, led = ledger(tiny_match(kills=[kill(1, 100, T_IDS[0], T_IDS[1]), kill(1, 200, None, CT_IDS[0])]))
+    assert led[T_IDS[0], "teamkill"] < 0 and (T_IDS[1], "death") not in led
+    assert led[CT_IDS[0], "self"] < 0
+
+
+def test_defuse_gets_the_rest_of_the_round():
+    m = tiny_match(bomb=[bomb(640, "plant", T_IDS[0]), bomb(1280, "defuse", CT_IDS[0])],
+                   winner="CT", reason="defused", end=1280)
+    a, led = ledger(m)
+    assert a.events["wp_after"][-1] == 0.0
+    assert led[CT_IDS[0], "defuse"] == pytest.approx(0.5)
+
+
+def test_explosion_deaths_are_nobodys_fault():
+    m = tiny_match(bomb=[bomb(640, "plant", T_IDS[0])], reason="exploded", end=3200,
+                   kills=[kill(1, 3200, None, CT_IDS[0], weapon="planted_c4")])
+    a, led = ledger(m)
+    assert (CT_IDS[0], "self") not in led
+    assert a.rounds["unattributed"][0] == pytest.approx(0.5)
+
+
+def test_reports(analysis):
+    page = to_html(analysis)
+    assert page.startswith("<!DOCTYPE html>") and "Eval graph" in page
+    md = to_markdown(analysis)
+    assert "(pass)" in md and "The 10 biggest swings" in md
+
+
+def test_report_escapes_player_names(match, model):
+    import copy
+    m = copy.copy(match)
+    evil = "<script>alert(1)</script>"
+    m.players = m.players.with_columns(name=pl.lit(evil))
+    m.kills = m.kills.with_columns(attacker_name=pl.lit(evil), victim_name=pl.lit(evil))
+    assert evil not in to_html(analyze(m, model))
