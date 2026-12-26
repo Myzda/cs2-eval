@@ -21,8 +21,7 @@ from .state import BASE
 from .train import MONOTONE, match_bootstrap
 
 CONFIG = dict(num_leaves=31, min_child_samples=1000, learning_rate=0.06)
-ORDER = ["trading", "guns", "utility", "positioning", "spread", "information", "round_type", "economy",
-         "spread_simple", "guns_simple", "utility_simple"]
+ORDER = ["trading", "guns", "utility", "positioning", "spread", "information", "round_type", "economy"]
 
 
 def matrix(df: pl.DataFrame, features: list[str], cats: dict) -> np.ndarray:

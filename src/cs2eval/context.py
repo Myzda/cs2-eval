@@ -374,6 +374,29 @@ class Context:
                                     and math.dist(pos, (q["x"], q["y"], q["z"])) < HEAR_SHOT for q in players.values()):
                 self._locate(i, t, pos, p)
 
+    def traders(self, e: dict, tick: int, players: dict[str, dict]) -> list[str]:
+        """Teammates of a player who is being killed that are close by, see the killer and look that way."""
+        v, k = players.get(e["victim_id"]), players.get(e["attacker_id"])
+        if not v or not k or v["side"] == k["side"]:
+            return []
+        spot = lambda p: np.array([p["x"], p["y"], p["z"]], float)
+        mates = [p for p in players.values() if p["alive"] and p["side"] == v["side"] and p is not v
+                 and p.get("yaw") is not None and math.dist(spot(p), spot(v)) < TRADE_RANGE
+                 and self.flash.get(p["player_id"], (0, 0))[1] - tick < 0.3 * self.rate]
+        smokes = [np.array(c) for kind, a, b, _, c in self.areas if kind == "smoke" and a < tick <= b]
+        out = []
+        for p in mates:
+            way = (spot(k) - spot(p))[:2]
+            d = max(float(np.hypot(*way)), 1e-6)
+            yaw = math.radians(p["yaw"])
+            if (way[0] * math.cos(yaw) + way[1] * math.sin(yaw)) / d < 0.5 or not self.sight.open(
+                    self.map, spot(p)[None], spot(k)[None])[0, 0]:
+                continue
+            near = lambda c: np.hypot(*(spot(p)[:2] + way * np.clip((c - spot(p))[:2] @ way / d ** 2, 0, 1) - c[:2]))
+            if not any(near(c) < SMOKE_RADIUS for c in smokes):
+                out.append(p["player_id"])
+        return out
+
     def killed(self, e: dict, tick: int, players: dict[str, dict]) -> None:
         v, a = e["victim_id"], e["attacker_id"]
         self.trades = [x for x in self.trades if x[1] != v]

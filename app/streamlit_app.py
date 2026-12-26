@@ -8,7 +8,8 @@ import streamlit as st
 from cs2eval.demo import load_match
 from cs2eval.model import WinProbModel
 from cs2eval.report import (clock, describe, final_score, round_figure, round_title,
-                            swing_size, swing_type, to_html)
+                            swing_size, to_html, play_counts)
+from cs2eval.plays import LABELS
 from cs2eval.wpa import analyze
 
 SAMPLES = sorted((Path(__file__).parents[1] / "samples").iterdir())
@@ -64,9 +65,14 @@ st.dataframe(
       "Own goals": round(p["from_own_goals"], 2)} for p in a.players().iter_rows(named=True)],
     hide_index=True)
 
-st.subheader("Key plays and blunders")
+st.subheader("Plays")
+names, counts = play_counts(a)
+st.dataframe([{"Player": p["name"], **{n: counts.get(p["player_id"], {}).get(k, 0) for k, n in zip(LABELS, names)}}
+              for p in a.players().iter_rows(named=True)], hide_index=True)
+
+st.subheader("Biggest swings")
 st.dataframe(
-    [{"Type": swing_type(e), "Round": e["round_num"], "Time": clock(e["seconds"]),
+    [{"Type": e["type"], "Round": e["round_num"], "Time": clock(e["seconds"]),
       "What happened": describe(e), "T win chance": f"{e['wp_before']:.0%} \u2192 {e['wp_after']:.0%}",
       "Swing": swing_size(e)}
      for e in a.swings().iter_rows(named=True)], hide_index=True)

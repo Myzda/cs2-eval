@@ -24,7 +24,7 @@ BASE = [
     "bomb_down", "bomb_dist_a", "bomb_dist_b",
     *[f"{s}_{f}" for f in LOADOUT for s in SIDES],
 ]
-KEPT: tuple[str, ...] = ()  # the groups in context.py that earned their place
+KEPT = ("trading", "positioning")  # the groups in context.py that earned their place, see reports/features.md
 FEATURES = BASE + [f for g in KEPT for f in GROUPS[g]]
 ALL_FEATURES = BASE + CONTEXT
 NEAR = 1200.0  # game units of walking, about 5 seconds
@@ -48,6 +48,7 @@ class Step:
     decided_after: float | None = None
     # kill events: HP damage dealt to the victim, by attacker id, including the last hit
     damage_by: dict | None = None
+    traders: list[str] | None = None  # kill events: teammates of the victim in place to trade
 
 
 class _Round:
@@ -227,9 +228,10 @@ def replay_round(match: Match, r: dict, tables: dict, geo: Geometry, every: floa
                 continue  # the defuser was killed
             st.context.advance(tick, st.players)  # what was seen and heard before this event
             before, dec = st.features(tick) if befores else None, st.decided()
+            traders = st.context.traders(e, tick, st.players) if kind == "kill" and befores else None
             st.apply(kind, e)
             yield Step(kind, tick, st.features(tick), before, e, dec, st.decided(),
-                       dict(st.damage[e["victim_id"]]) if kind == "kill" else None)
+                       dict(st.damage[e["victim_id"]]) if kind == "kill" else None, traders)
 
 
 def replay(match: Match, geo: Geometry, every: float = SAMPLE_SECONDS,

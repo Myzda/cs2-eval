@@ -105,3 +105,18 @@ def test_weapon_names(analysis):
     assert weapon_name("knife_karambit") == "knife" and weapon_name("m4a1_silencer") == "M4A1-S"
     used = {w for w in analysis.events["weapon"].drop_nulls() if w and "knife" not in w and w != "bayonet"}
     assert used <= set(WEAPONS)
+
+
+def test_play_labels():
+    from cs2eval.plays import gain_label, loss_label
+    assert [gain_label(*x) for x in ((0.3, 0.2), (0.3, 0.5), (0.12, 0.5), (0.05, 0.5))] == ["brilliant", "great", "good", None]
+    assert [loss_label(*x) for x in ((0.3, 0.8), (0.3, 0.5), (0.1, 0.8), (0.02, 0.8))] == ["blunder", "mistake", "inaccuracy", None]
+
+
+def test_labels_of_a_match(analysis):
+    p = analysis.plays().join(analysis.events, on="event_id")
+    bad = p.filter(pl.col("label").is_in(["blunder", "mistake", "inaccuracy"]) & (pl.col("actor_side") != pl.col("victim_side")))
+    assert bad.height and (bad["player_id"] == bad["victim_id"]).all() and (bad["traders"].list.len() == 0).all()
+    miss = p.filter(pl.col("label") == "miss")
+    assert all(i in t for i, t in miss.select("player_id", "traders").iter_rows())
+    assert p.filter(pl.col("label") == "blunder").height < p.height / 4

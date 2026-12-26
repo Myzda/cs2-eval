@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import polars as pl
 from plotly.offline import get_plotlyjs
 
+from .plays import LABELS
 from .wpa import Analysis, accounting_error
 
 CT, T, INK, MUTED = "#257de0", "#f47230", "#191919", "#666666"
@@ -63,8 +64,12 @@ def points(x: float) -> str:
     return f"{round(x * 100) + 0:+d}"
 
 
-def swing_type(e: dict) -> str:
-    return f"Blunder by {e['blundered']}" if e["label"] == "blunder" else "Key play"
+def play_counts(a: Analysis) -> tuple[list[str], dict[str, dict[str, int]]]:
+    """Column names, and how often each player earned each label: {player_id: {label: n}}"""
+    counts: dict[str, dict[str, int]] = {}
+    for pid, label, n in a.plays().group_by("player_id", "label").len().iter_rows():
+        counts.setdefault(pid, dict.fromkeys(LABELS, 0))[label] = n
+    return [name for _, name, _ in LABELS.values()], counts
 
 
 def swing_size(e: dict) -> str:
@@ -147,11 +152,16 @@ def to_markdown(a: Analysis) -> str:
     out += [f"| {md(p['name'])} | {md(p['team'])} | {p['kills']} | {p['deaths']} | {p['wpa']:+.2f} | "
             f"{p['wpa_per_round']:+.3f} | {p['from_kills']:+.2f} | {p['from_damage_assists']:+.2f} | "
             f"{p['from_bomb']:+.2f} | {p['from_dying']:+.2f} | {p['from_own_goals']:+.2f} |" for p in players]
+    names, counts = play_counts(a)
+    out += ["", "## Plays", "", "| Player | " + " | ".join(names) + " |", "|---|" + "---:|" * len(names)]
+    out += [f"| {md(p['name'])} | " + " | ".join(str(counts.get(p["player_id"], {}).get(k, 0)) for k in LABELS) + " |"
+            for p in players]
+    out += ["", *(f"- **{n}** ({sign}): {how}" for sign, n, how in LABELS.values())]
     out += ["", "## The 10 biggest swings", "", "| # | Round | Time | What happened | T win chance | Swing | Type |",
             "|---:|---:|---:|---|---|---|---|"]
     out += [f"| {i} | {e['round_num']} | {clock(e['seconds'])} | {md(describe(e))} | "
             f"{e['wp_before']:.0%} \u2192 {e['wp_after']:.0%} | {swing_size(e)} | "
-            f"{md(swing_type(e))} |" for i, e in enumerate(a.swings().iter_rows(named=True), 1)]
+            f"{md(e['type'])} |" for i, e in enumerate(a.swings().iter_rows(named=True), 1)]
     rns = a.rounds["round_num"].to_list()
     out += ["", "## WPA per player per round", "",
             "| Round | " + " | ".join(md(p["name"]) for p in players) + " |",
@@ -235,12 +245,17 @@ def to_html(a: Analysis) -> str:
         f"<td>{p['from_kills']:+.2f}</td><td>{p['from_damage_assists']:+.2f}</td><td>{p['from_bomb']:+.2f}</td>"
         f"<td>{p['from_dying']:+.2f}</td><td>{p['from_own_goals']:+.2f}</td></tr>" for p in players)
     swings = "".join(
-        f"<tr><td class=l>{esc(swing_type(e))}</td>"
+        f"<tr><td class=l>{esc(e['type'])}</td>"
         f"<td><button class=link data-r={e['round_num']}>Round {e['round_num']}</button></td>"
         f"<td>{clock(e['seconds'])}</td><td class=l>{esc(describe(e))}</td>"
         f"<td>{e['wp_before']:.0%} \u2192 {e['wp_after']:.0%}</td>"
         f"<td class=l>{swing_size(e)}</td></tr>"
         for e in a.swings().iter_rows(named=True))
+    names, counts = play_counts(a)
+    play_head = "".join(f"<th>{n}</th>" for n in names)
+    play_rows = "".join(f"<tr><td class=l>{esc(p['name'])}</td>" + "".join(
+        f"<td>{counts.get(p['player_id'], {}).get(k, 0) or '&middot;'}</td>" for k in LABELS) + "</tr>" for p in players)
+    legend = "<br>".join(f"<b>{n}</b>: {how}." for _, n, how in LABELS.values())
     buttons = "".join(
         f"<button data-r={r['round_num']} aria-pressed=false style='--c:{COLORS[r['winner']]}' "
         f"title='{r['winner']} won'>{r['round_num']}</button>" for r in rounds)
@@ -260,8 +275,10 @@ def to_html(a: Analysis) -> str:
 A kill gives the attacker what it costs the victim.</p>
 <div class=card><table><tr><th class=l>Player</th><th class=l>Team</th><th>K</th><th>D</th><th>WPA</th>
 <th>Per round</th><th>Kills</th><th>Damage, assists</th><th>Bomb</th><th>Dying</th><th>Own goals</th></tr>{ptable}</table></div>
-<h2>Key plays and blunders</h2><p>The 10 biggest single swings. It counts as a blunder when the side that lost the
-swing had at least a 60% chance of winning the round just before it.</p>
+<h2>Plays</h2><p>Labels like those of a chess engine, from the change in win chance and the situation.</p>
+<div class=card><table><tr><th class=l>Player</th>{play_head}</tr>{play_rows}</table>
+<p class=muted>{legend}</p></div>
+<h2>Biggest swings</h2><p>The 10 biggest single changes in win chance.</p>
 <div class=card><table><tr><th class=l>Type</th><th>Round</th><th>Time</th><th class=l>What happened</th>
 <th>T win chance</th><th class=l>Swing</th></tr>{swings}</table></div>
 <h2 id=graphs>Eval graph</h2><p>Pick a round. The bar under each number shows who won it:

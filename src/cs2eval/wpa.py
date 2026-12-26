@@ -11,7 +11,6 @@ from .state import BOMB_KINDS, FEATURES, SAMPLE_SECONDS, replay
 from .tables import Match
 
 MATCH_COLUMNS = ["map_name", "t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose"]
-BLUNDER_WP = 0.6  # a side this likely to win that then loses a big swing has blundered
 FLASH_SHARE = 0.15  # of a kill's value, when a teammate's flash blinded the victim
 
 EVENTS = {"round_num": pl.Int64, "event_id": pl.Int64, "tick": pl.Int64, "seconds": pl.Float64,
@@ -20,7 +19,7 @@ EVENTS = {"round_num": pl.Int64, "event_id": pl.Int64, "tick": pl.Int64, "second
           "weapon": pl.String, "headshot": pl.Boolean, "site": pl.String, "hp": pl.Int64,
           "wp_before": pl.Float64, "wp_after": pl.Float64, "delta_t": pl.Float64,
           "map_before": pl.Float64, "map_after": pl.Float64,  # chance that the team on T wins the map
-          "t_alive": pl.Int64, "ct_alive": pl.Int64}
+          "t_alive": pl.Int64, "ct_alive": pl.Int64, "traders": pl.List(pl.String)}
 LEDGER = {"round_num": pl.Int64, "event_id": pl.Int64, "player_id": pl.String, "name": pl.String,
           "side": pl.String, "role": pl.String, "acting": pl.Boolean, "value": pl.Float64}
 CURVE = {"round_num": pl.Int64, "seconds": pl.Float64, "wp": pl.Float64, "map_wp": pl.Float64}
@@ -74,19 +73,22 @@ class Analysis:
                               wpa_per_round=pl.col("wpa") / pl.col("rounds"))
                 .drop("first_side").sort("wpa", descending=True))
 
+    def round_seconds(self, rn: int) -> float:
+        return self.curve.filter(pl.col("round_num") == rn)["seconds"].max()
+
+    def plays(self) -> pl.DataFrame:
+        """Chess-style labels, see plays.py."""
+        from .plays import plays
+        return plays(self)
+
     def swings(self, n: int = 10) -> pl.DataFrame:
-        """The biggest single changes in WP. A swing is a blunder by the losing side when that
-        side was the clear favourite just before it; otherwise it is a key play."""
-        behind = pl.when(pl.col("delta_t") > 0).then(1 - pl.col("wp_before")).otherwise(pl.col("wp_before"))
-        return (self.events.with_columns(size=pl.col("delta_t").abs(), loser_wp=behind)
-                .with_columns(label=pl.when(pl.col("loser_wp") >= BLUNDER_WP).then(pl.lit("blunder"))
-                              .otherwise(pl.lit("key play")))
-                .with_columns(blundered=pl.when(pl.col("label") == "key play").then(None)
-                              .when((pl.col("actor_side") == pl.col("victim_side"))
-                                    & pl.col("actor").is_not_null()).then(pl.col("actor"))
-                              .when(pl.col("victim").is_not_null()).then(pl.col("victim"))
-                              .otherwise(pl.when(pl.col("delta_t") > 0).then(pl.lit("CT"))
-                                         .otherwise(pl.lit("T"))))
+        """The biggest single changes in WP, with the labels of the players involved."""
+        from .plays import LABELS
+        named = (self.plays().with_columns(type=pl.col("label").replace_strict({k: v[1] for k, v in LABELS.items()}, return_dtype=pl.String)
+                                           + pl.lit(": ") + pl.col("name"))
+                 .group_by("event_id", maintain_order=True).agg(pl.col("type").str.join(", ")))
+        return (self.events.with_columns(size=pl.col("delta_t").abs()).join(named, on="event_id", how="left")
+                .with_columns(pl.col("type").fill_null("Big swing"))
                 .sort("size", "round_num", "tick", descending=[True, False, False]).head(n))
 
 
@@ -174,7 +176,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
                 "headshot": e.get("headshot"), "site": e.get("site"), "hp": e.get("hp"),
                 "wp_before": before, "wp_after": after, "delta_t": delta,
                 "map_before": map_before, "map_after": map_after,
-                "t_alive": s.after["t_alive"], "ct_alive": s.after["ct_alive"]})
+                "t_alive": s.after["t_alive"], "ct_alive": s.after["ct_alive"], "traders": s.traders})
             for pid, role, acting, value in _credits(s.kind, e, delta, s.damage_by, info):
                 name, side = info.get(pid, (None, None))
                 ledger.append((rn, eid, pid, name, side, role, acting, value))

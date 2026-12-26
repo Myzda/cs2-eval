@@ -18,7 +18,8 @@ from .context import ROUND_TYPES, buys, with_looks
 from .demo import TICK_RATE, parse_dem
 from .mapdraw import map_for
 from .model import WinProbModel
-from .report import REASONS, describe, final_score, swing_type, weapon_name
+from .report import REASONS, describe, final_score, weapon_name
+from .plays import LABELS
 from .tables import Match
 from .valvemaps import improve
 from .wpa import Analysis, analyze
@@ -195,6 +196,9 @@ def build(a: Analysis, parser) -> dict:
     for rn, f in frames.items():
         for p in f["players"]:
             p["money"] = money.get(rn, {}).get(p["i"], [])
+    plays: dict[int, list] = {}
+    for x in a.plays().iter_rows(named=True):
+        plays.setdefault(x["round_num"], []).append([round(x["seconds"], 2), index.get(x["player_id"]), x["label"]])
     rounds = []
     won = {r["round_num"]: r for r in a.rounds.iter_rows(named=True)}
     for r in m.rounds.iter_rows(named=True):
@@ -214,16 +218,16 @@ def build(a: Analysis, parser) -> dict:
                       for t, w, mw in curve.select("seconds", "wp", "map_wp").iter_rows()],
             "buy": {s: [ROUND_TYPES[k], gear, cash] for s, (k, gear, cash) in bought[rn].items()},
             "unattributed": round(won[rn]["unattributed"], 3),
-            "events": events, "bomb": _bomb(m, r, index), **frames[rn], **utility[rn]})
+            "plays": plays.get(rn, []), "events": events, "bomb": _bomb(m, r, index), **frames[rn], **utility[rn]})
     grid = {(x["player_id"], x["round_num"]): x["wpa"] for x in a.player_rounds().iter_rows(named=True)}
     t0, s0, t1, s1 = final_score(a)
     return {
-        "version": 1, "fps": FPS, "name": m.meta["match_name"], "map": m.meta["map_name"],
+        "version": 2, "labels": {k: list(v) for k, v in LABELS.items()}, "fps": FPS, "name": m.meta["match_name"], "map": m.meta["map_name"],
         "drawing": improve(m.meta["map_name"], map_for(m.meta["map_name"], m.players)), "final": [t0, s0, t1, s1],
         "players": [{"name": p["name"], "team": p["team"], "k": p["kills"], "d": p["deaths"], "wpa": round(p["wpa"], 2),
                      "rounds": {rn: round(grid[p["player_id"], rn], 3) for rn in won if (p["player_id"], rn) in grid}}
                     for p in table],
-        "swings": [{"round": e["round_num"], "t": round(e["seconds"], 2), "text": describe(e), "type": swing_type(e),
+        "swings": [{"round": e["round_num"], "t": round(e["seconds"], 2), "text": describe(e), "type": e["type"],
                     "from": round(e["wp_before"], 3), "to": round(e["wp_after"], 3)} for e in a.swings().iter_rows(named=True)],
         "rounds": rounds}
 

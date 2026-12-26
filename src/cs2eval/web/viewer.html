@@ -27,7 +27,9 @@ aside{display:flex;flex-direction:column;gap:10px;min-height:0}
 .pl em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}.pl.dead{opacity:.42}
 #feed{flex:1;min-height:60px;overflow:auto;margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
 #feed button{display:grid;grid-template-columns:36px 1fr auto;gap:8px;width:100%;text-align:left;background:none;border:0;padding:5px 4px;cursor:pointer}
-#feed button:hover,.plays button:hover{background:var(--panel)}#feed .c{color:var(--dim)}.up{color:var(--t)}.down{color:var(--ct)}
+#feed button:hover,.plays button:hover{background:var(--panel)}.tags{grid-column:2/4;display:flex;flex-wrap:wrap;gap:3px 12px;font-size:12px;color:var(--dim)}.tag b{display:inline-block;min-width:20px;text-align:center;border-radius:9px;padding:0 4px;margin-right:5px;color:#111;background:var(--c);font-weight:700}
+.plays .tags{grid-column:2/3}#table td.z{color:#5b616a}.legend{display:grid;gap:5px;margin:12px 0 0;padding:0;list-style:none;color:var(--dim)}
+#feed .c{color:var(--dim)}.up{color:var(--t)}.down{color:var(--ct)}
 .up,.down{font-variant-numeric:tabular-nums;white-space:nowrap}
 .dock{padding:0 16px 12px}#line{position:relative;height:84px;cursor:pointer;touch-action:none}#line canvas{width:100%;height:100%;display:block}
 .ctl{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
@@ -62,11 +64,14 @@ td,th{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line)}td:nt
   <span id="clock"></span><span id="speeds"></span><button id="names" aria-pressed="true">Callouts</button><div class="rounds" id="rounds" aria-label="Rounds"></div></div>
 </div>
 <main><section><h2>Biggest swings</h2><p>Click one to watch it, starting a few seconds earlier.</p><ol class="plays" id="plays"></ol></section>
-<section><h2>Players</h2><p>WPA is in rounds won: +1.00 means a player's actions added one full round win over the match.</p><div class="scroll"><table id="table"></table></div></section></main>
+<section><h2>Players</h2><p>WPA is in rounds won: +1.00 means a player's actions added one full round win over the match.</p><div class="scroll"><table id="table"></table></div><ul class="legend" id="legend"></ul></section></main>
 </div>
 <script>
 const EMBED=/*REPLAY*/null;
 const $=id=>document.getElementById(id),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const MARK={brilliant:'#1fc7a6',great:'#7ed06f',good:'#a9b8a2',inaccuracy:'#efe07a',mistake:'#f0b13c',blunder:'#f25c5c',miss:'#c792ff'};
+const tag=(i,l)=>{const e=el('span','tag'),b=el('b','',D.labels[l][0]);b.style.setProperty('--c',MARK[l]);e.title=D.labels[l][1]+': '+D.labels[l][2];e.append(b,`${D.labels[l][1]}: ${D.players[i].name}`);return e};
+const tags=(r,s)=>{const w=el('span','tags');w.append(...(r.plays||[]).filter(p=>Math.abs(p[0]-s)<.011&&p[1]!=null).map(p=>tag(p[1],p[2])));return w.children.length?[w]:[]};
 const COL={T:'#f58548',CT:'#5a9ff0'},TICK=1/64,BOMB=40;
 let D,R,ri=0,t=0,playing=false,speed=1,names=true,floors=[],view=null,last=0,hold=0,cards={},shown=-1;
 const clock=s=>{s=Math.max(0,s);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
@@ -123,12 +128,14 @@ function drawMap(){
   if(b&&b[1]==='carried'&&b[2]===p.i){g.fillStyle='#ffc454';g.fillRect(X+pr*.45,Y+pr*.45,7,5);g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(X+pr*.45,Y+pr*.45,7,5)}
   if(df&&df.who===p.i){ring(g,X,Y,pr+5,'#fff',2.5,t*5,t*5+4);text(g,'defusing',X,Y+pr+24,'#fff',11,700)}
   text(g,D.players[p.i].name,X,Y-pr-5,'#f1f3f4',11,600)}
+ for(const[s,i,l]of R.plays||[]){const p=by[i],q=(t-s)/2.2;if(!p||q<0||q>1)continue;const[x,y,z]=at(p,alive(p,t)?t:1e9),[X,Y]=pt(x,y,z),r=11,Q=Y-pr-26;g.globalAlpha=Math.min(1,(1-q)*3);disc(g,X,Q,r+1.5,'#111');disc(g,X,Q,r,MARK[l]);g.font='800 13px system-ui';g.textAlign='center';g.fillStyle='#111';g.fillText(D.labels[l][0],X,Q+4.5);g.globalAlpha=1}
 }
 function drawLine(){
  const[g,w,h]=fit($('lc')),X=s=>s/R.seconds*w,Y=v=>4+(1-v)*(h-8);g.clearRect(0,0,w,h);
  g.fillStyle='rgba(245,133,72,.10)';g.fillRect(0,0,w,h/2);g.fillStyle='rgba(90,159,240,.12)';g.fillRect(0,h/2,w,h/2);
  g.beginPath();R.curve.forEach(([s,v],i)=>i?g.lineTo(X(s),Y(v)):g.moveTo(X(s),Y(v)));g.strokeStyle='#eceef0';g.lineWidth=1.7;g.stroke();
  for(const e of R.events){if(e.kind==='defuse_stop')continue;const x=X(e.t),y=Y(e.to),c=COL[e.side]||'#fff';if(e.kind==='kill')disc(g,x,y,4,c);else{g.fillStyle=c;g.fillRect(x-4,y-4,8,8)}}
+ for(const[s,i,l]of R.plays||[]){if(l==='good'||l==='inaccuracy'||l==='miss')continue;const up=l==='brilliant'||l==='great',v=wp(s),y=Y(v)+(Y(v)<h/2?17:-9)+(up?0:Y(v)<h/2?13:-13);text(g,D.labels[l][0],X(s),y,MARK[l],13,800)}
  g.fillStyle='#fff';g.fillRect(X(t)-1,0,2,h);
  g.font='11px system-ui';g.textAlign='left';g.fillStyle='rgba(245,133,72,.95)';g.fillText('T winning',6,14);g.fillStyle='rgba(120,176,245,.95)';g.fillText('CT winning',6,h-6)}
 function paint(){
@@ -141,7 +148,7 @@ function paint(){
  const past=R.events.filter(e=>e.t<=t+TICK).length;if(past!==shown){shown=past;$('feed').replaceChildren(...R.events.slice(0,past).reverse().map(row))}
  const end=t>=R.seconds;$('banner').hidden=!end;if(end){const w=R.winner==='T'?0:1,c=R.curve,g=v=>Math.round((w?1-v:v)*100)+'%';$('banner').textContent=`${R.winner} wins the round: ${R.reason}`+(c[0][2]==null?'':`. ${R.teams[w]} to win the map: ${g(c[0][2])} → ${g(c[c.length-1][2])}`)}}
 const change=e=>{const d=Math.round((e.to-e.from)*100);return el('span',d>=0?'up':'down',d===0?'±0':(d>0?'T +':'CT +')+Math.abs(d))};
-function row(e){const li=el('li'),b=el('button');b.append(el('span','c',clock(e.t)),el('span','',e.text),change(e));b.onclick=()=>seek(e.t);li.append(b);return li}
+function row(e){const li=el('li'),b=el('button');b.append(el('span','c',clock(e.t)),el('span','',e.text),change(e),...tags(R,e.t));b.onclick=()=>seek(e.t);li.append(b);return li}
 function seek(s){t=Math.max(0,Math.min(R.seconds,s));hold=0;paint()}
 function round(i,s=0){
  ri=Math.max(0,Math.min(D.rounds.length-1,i));R=D.rounds[ri];R.players.forEach(unpack);shown=-1;cards={};
@@ -160,9 +167,11 @@ async function start(){
  const[a,x,b,y]=D.final;$('title').textContent=document.title=`${a} ${x}–${y} ${b}`;if(EMBED)$('home').hidden=$('save').hidden=true;
  $('rounds').replaceChildren(...D.rounds.map((r,i)=>{const e=el('button','',r.n);e.style.setProperty('--c',COL[r.winner]);e.title=`${r.winner} won: ${r.reason}`;e.onclick=()=>round(i);return e}));
  $('speeds').replaceChildren(...[.5,1,2,4].map(s=>{const e=el('button','',s+'×');e.setAttribute('aria-pressed',s===1);e.onclick=()=>{speed=s;[...$('speeds').children].forEach(c=>c.setAttribute('aria-pressed',c===e))};return e}));
- $('plays').replaceChildren(...D.swings.map(s=>{const li=el('li'),e=el('button');e.append(el('span','sub',`Round ${s.round}, ${clock(s.t)}`),el('span','',s.text),change(s));e.onclick=()=>{round(D.rounds.findIndex(r=>r.n===s.round),Math.max(0,s.t-4));scrollTo({top:0,behavior:'smooth'});if(!playing)play(true)};li.append(e);return li}));
- const head=el('tr');for(const h of['Player','Team','K','D','WPA'])head.append(el('th','',h));
- $('table').replaceChildren(head,...D.players.map(p=>{const r=el('tr');for(const v of[p.name,p.team,p.k,p.d,(p.wpa<0?'−':'+')+Math.abs(p.wpa).toFixed(2)])r.append(el('td','',v));return r}));
+ $('plays').replaceChildren(...D.swings.map(s=>{const li=el('li'),e=el('button');e.append(el('span','sub',`Round ${s.round}, ${clock(s.t)}`),el('span','',s.text),change(s),...tags(D.rounds.find(r=>r.n===s.round),s.t));e.onclick=()=>{round(D.rounds.findIndex(r=>r.n===s.round),Math.max(0,s.t-4));scrollTo({top:0,behavior:'smooth'});if(!playing)play(true)};li.append(e);return li}));
+ const L0=D.labels||{},head=el('tr');for(const h of['Player','Team','K','D','WPA'])head.append(el('th','',h));for(const l in L0){const h=el('th','tag'),b=el('b','',L0[l][0]);b.style.setProperty('--c',MARK[l]);h.title=L0[l][1];h.append(b);head.append(h)}
+ const seen={};for(const r of D.rounds)for(const[,i,l]of r.plays||[])seen[i+l]=(seen[i+l]||0)+1;
+ $('legend').replaceChildren(...Object.keys(L0).map(l=>{const li=el('li','tag'),b=el('b','',L0[l][0]);b.style.setProperty('--c',MARK[l]);li.append(b,`${L0[l][1]}: ${L0[l][2]}`);return li}));
+ $('table').replaceChildren(head,...D.players.map((p,i)=>{const r=el('tr');for(const v of[p.name,p.team,p.k,p.d,(p.wpa<0?'−':'+')+Math.abs(p.wpa).toFixed(2)])r.append(el('td','',v));for(const l in L0)r.append(el('td',seen[i+l]?'':'z',seen[i+l]||'·'));return r}));
  $('msg').hidden=true;$('app').hidden=false;
  $('play').onclick=()=>play(!playing);$('prev').onclick=()=>jump(-1);$('next').onclick=()=>jump(1);$('names').onclick=()=>{names=!names;$('names').setAttribute('aria-pressed',names);paint()};
  const L=$('line'),drag=e=>{const r=L.getBoundingClientRect();seek((e.clientX-r.left)/r.width*R.seconds)};
