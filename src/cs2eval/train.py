@@ -152,12 +152,12 @@ def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, x, cfg: dict, trees
     best = len(cv["valid binary_logloss-mean"])
     lgbm = lgb.train(free, lgb.Dataset(mat(df, p), won, weight=weigh(df)), best).predict(mat(t, pt))
     level = np.full(len(pt), 0.5)
-    fitted_score = MatchModel(sides).fit(df, np.full(len(p), overall), won, weigh(df))
-    fitted_score.beta = 0.0
+    score = MatchModel(sides).fit(df, np.full(len(p), overall), won, weigh(df), economy=False)
+    no_eco = MatchModel(sides).fit(df, p, won, weigh(df), economy=False)
     preds = {
         "Always 50%": level,
-        "Score only": fitted_score.combine(br, np.full(len(pt), overall), fitted_score.alpha, 0.0),
-        "Score and current round": model.combine(br, pt, model.alpha, 0.0),
+        "Score only": score.combine(br, np.full(len(pt), overall)),
+        "Score and current round": no_eco.combine(br, pt),
         "Score, current round and economy (used)": model.combine(br, pt),
         "Free-form LightGBM on the same information": lgbm}
     clip = lambda q: np.clip(q, 1e-6, 1 - 1e-6)
@@ -177,9 +177,8 @@ def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, x, cfg: dict, trees
            f"Fitted on {df['map_id'].n_unique()} training maps, tested on {t['map_id'].n_unique()} newer maps "
            f"({len(names)} matches). Every map counts the same.", "",
            f"- An advantage counts {model.alpha:.2f} times what it would between two equal teams (in log odds).",
-           f"- $1,000 more gear for the team in the next round moves that round by {model.beta:.3f} in log odds. "
-           f"A full buy against a full eco ($15,000 or so) is worth "
-           f"{sigmoid(15 * model.beta) - 0.5:+.0%} in an even round.", "",
+           f"- Being able to bring $5,000 more gear into the next round turns an even round into "
+           f"{sigmoid(5 * model.beta):.0%}. This number also stands in for the rounds after that one.", "",
            "| Model | Log loss | Brier | Used model minus this one (95% interval) |", "|---|---:|---:|---|"]
     for k, q in preds.items():
         d = "" if k == used else "{:+.4f} [{:+.4f}, {:+.4f}]".format(*versus(q))

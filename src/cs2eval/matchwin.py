@@ -103,14 +103,16 @@ class MatchModel:
         """P(the team on T wins the map). p: the round model's chance for each row."""
         return self.combine(self.branches(df), np.asarray(p, float)) if df.height else np.empty(0)
 
-    def fit(self, df: pl.DataFrame, p: np.ndarray, won: np.ndarray, weight: np.ndarray) -> "MatchModel":
+    def fit(self, df: pl.DataFrame, p: np.ndarray, won: np.ndarray, weight: np.ndarray,
+            economy: bool = True) -> "MatchModel":
         br = self.branches(df)
 
         def loss(x):
-            v = np.clip(self.combine(br, p, x[0], x[1]), 1e-6, 1 - 1e-6)
+            v = np.clip(self.combine(br, p, x[0], x[1] if economy else 0.0), 1e-6, 1 - 1e-6)
             return -np.average(won * np.log(v) + (1 - won) * np.log(1 - v), weights=weight)
 
-        self.alpha, self.beta = map(float, minimize(loss, [1.0, 0.05], method="Nelder-Mead").x)
+        x = minimize(loss, [1.0, 0.05] if economy else [1.0], method="Nelder-Mead").x
+        self.alpha, self.beta = float(x[0]), float(x[1]) if economy else 0.0
         return self
 
     def save(self, folder: Path = ASSETS) -> None:
