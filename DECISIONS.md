@@ -29,6 +29,7 @@ One line of reasoning each.
 - **"What a team knows" uses only what it could know at that moment:** enemies its players saw, shot, damaged or were damaged by. A test cuts rounds off halfway and checks that no feature changes.
 - **Money at the last tick of a round is ignored**, because it already contains the reward for the result.
 - **Score difference is T rounds minus CT rounds** at the start of the round.
+- **CounterStrike-25K is converted from its published game data**, not from demos (`cs25k.py`, `scripts/download_cs25k.py`). On three matches that are in both sources, the model's predictions differ by 0.04 to 0.15 percentage points on average. Its licence (CC BY-NC 4.0) forbids commercial use.
 
 ## Model
 - **LightGBM** over XGBoost: native categories and missing values, small text model file.

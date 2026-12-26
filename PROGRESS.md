@@ -21,6 +21,14 @@
 - [x] Ablation, learning curve and player ranking
 - [x] README, DECISIONS and write-up rewritten for CS2
 
+## Bigger retrain (in progress)
+
+- [x] Simple neural network averaged with LightGBM
+- [x] Converter for the CounterStrike-25K dataset, checked against demos of the same matches
+- [ ] Download the remaining demos and the new dataset
+- [ ] Retrain on all of it, with the newest matches kept aside as a fresh test
+- [ ] Ten-player network, kept only if it is better on unseen matches
+
 ## Ideas for later
 
 - Team strength in the map-winning model
