@@ -33,6 +33,7 @@
 
 - Team strength in the map-winning model (it did not help the round model)
 - Real map geometry for lines of sight
+- Try the fully blind time instead of the whole flash duration in the model
 - Give credit for utility
 
 Version 1 (trained on CS:GO data from ESTA) is in the git history up to commit e717052.

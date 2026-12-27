@@ -127,7 +127,11 @@ function tip(){const{id,x,y}=hover,b=$(id).getBoundingClientRect(),m=bars[id],si
 function watchBar(id){const b=$(id),off=()=>{hover=null;$('tip').hidden=true};let wait;
  b.onpointerenter=b.onpointermove=b.onpointerdown=e=>{clearTimeout(wait);hover={id,x:e.clientX,y:e.clientY};tip()};
  b.onpointerleave=b.onpointercancel=e=>{clearTimeout(wait);if(e.pointerType==='touch')wait=setTimeout(off,1500);else off()}}
-const BURST={he:1.4,flash:1.1},cash=n=>'$'+n.toLocaleString('en-US'),blindLeft=(p,s)=>Math.max(0,...p.blind.map(([i,d])=>s>=i/D.fps?i/D.fps+d-s:0));
+const BURST={he:1.4,flash:1.1},cash=n=>'$'+n.toLocaleString('en-US');
+// The demo gives the whole length of a flash, and its last three seconds are the white fading away:
+// 4.9 s in all is 1.9 s of seeing nothing. "blind" is what is left of that, "white" how white it is.
+function flashed(p,s){let hit=null;for(const h of p.blind){if(h[0]/D.fps>s)break;hit=h}if(!hit)return{blind:0,white:0,part:0};
+ const[i,d]=hit,full=Math.max(.08,d-3),q=s-i/D.fps;return{blind:Math.max(0,full-q),white:q<full?1:Math.max(0,1-(q-full)/(d-full)),part:Math.max(0,1-q/full),full}}
 const bombAt=s=>{let v=null;for(const b of R.bomb){if(b[0]>s)break;v=b}return v};
 function defuser(s){let d=null;for(const e of R.events){if(e.t>s)break;if(e.kind==='defuse_start')d=e;else if(d&&(e.kind==='defuse_stop'||e.kind==='defuse'||e.kind==='kill'&&e.victim===d.who))d=null}return d}
 
@@ -196,7 +200,7 @@ function drawMap(){
   g.beginPath();g.moveTo(X+Math.cos(a)*pr*1.85,Y+Math.sin(a)*pr*1.85);g.lineTo(X+Math.cos(a+.75)*pr*1.05,Y+Math.sin(a+.75)*pr*1.05);g.lineTo(X+Math.cos(a-.75)*pr*1.05,Y+Math.sin(a-.75)*pr*1.05);g.fillStyle=COL[p.side];g.fill();
   disc(g,X,Y,pr,'#14161a');disc(g,X,Y,pr-2,COL[p.side]);
   if(hp<100){g.save();g.beginPath();g.arc(X,Y,pr-2,0,7);g.clip();g.fillStyle='rgba(16,18,20,.72)';g.fillRect(X-pr,Y-pr,pr*2,pr*2*(1-hp/100));g.restore()}
-  const bl=blindLeft(p,t);if(bl>0){const all=Math.max(...p.blind.filter(([i])=>i/D.fps<=t).map(([,d])=>d));disc(g,X,Y,pr,'#fff');ring(g,X,Y,pr+3.5,'#fff',3,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,bl/all));disc(g,X,Y,pr*.45,COL[p.side]);text(g,'flashed '+bl.toFixed(1),X,Y+pr+15,'#fff',11,700)}
+  const fl=flashed(p,t);if(fl.white>0){g.globalAlpha=fl.white;disc(g,X,Y,pr,'#fff');disc(g,X,Y,pr*.45,COL[p.side]);g.globalAlpha=1;if(fl.blind>0&&fl.full>=.3){ring(g,X,Y,pr+3.5,'#fff',3,-Math.PI/2,-Math.PI/2+Math.PI*2*fl.part);text(g,'blind '+fl.blind.toFixed(1),X,Y+pr+15,'#fff',11,700)}}
   if(b&&b[1]==='carried'&&b[2]===p.i){g.fillStyle='#ffc454';g.fillRect(X+pr*.45,Y+pr*.45,7,5);g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(X+pr*.45,Y+pr*.45,7,5)}
   if(df&&df.who===p.i){ring(g,X,Y,pr+5,'#fff',2.5,t*5,t*5+4);text(g,'defusing',X,Y+pr+24,'#fff',11,700)}
   text(g,D.players[p.i].name,X,Y-pr-5,'#f1f3f4',11,600)}
@@ -229,7 +233,7 @@ function paint(){
  const T=meter('bar',wp(t),'round');if(R.curve[0][2]!=null)meter('mbar',wp(t,2),'map');
  $('clock').textContent=clock(Math.min(t,R.seconds))+' / '+clock(R.seconds);const L=$('line');L.setAttribute('aria-valuenow',Math.min(t,R.seconds).toFixed(1));L.setAttribute('aria-valuetext',`${clock(t)}, T ${T}%`);
  drawMap();drawLine();if(peek)loadout();const f=t*D.fps;
- for(const p of R.players){const c=cards[p.i],on=alive(p,t),hp=on?step(p.hp,f):0;c.box.classList.toggle('dead',!on);c.hp.textContent=on?hp:'–';c.i.style.width=hp+'%';const w=on?step(p.weapon,f):'';if(c.w.textContent!==w)c.w.textContent=w;c.box.classList.toggle('flashed',on&&blindLeft(p,t)>0);if(p.money&&p.money.length)c.m.textContent=cash(step(p.money,f))}
+ for(const p of R.players){const c=cards[p.i],on=alive(p,t),hp=on?step(p.hp,f):0;c.box.classList.toggle('dead',!on);c.hp.textContent=on?hp:'–';c.i.style.width=hp+'%';const w=on?step(p.weapon,f):'';if(c.w.textContent!==w)c.w.textContent=w;c.box.classList.toggle('flashed',on&&flashed(p,t).white>.5);if(p.money&&p.money.length)c.m.textContent=cash(step(p.money,f))}
  for(const s of['T','CT']){const n=R.players.filter(p=>p.side===s&&alive(p,t)).length,b=$('t'+s).firstChild.lastChild;if(b.n!==n){b.n=n;b.setAttribute('aria-label',n+' alive');b.title=n+' alive';[...b.children].forEach((u,i)=>u.classList.toggle('off',i>=n))}}
  if(R.buy)for(const s of['T','CT'])if(R.buy[s])$('m'+s).textContent=cash(R.players.filter(p=>p.side===s&&p.money.length).reduce((a,p)=>a+step(p.money,f),0))+' in the bank';
  const past=R.events.filter(e=>e.t<=t+TICK).length;if(past!==shown){const one=past>0&&past===shown+1;shown=past;$('feed').replaceChildren(...R.events.slice(0,past).reverse().map(row));if(one)$('feed').firstChild.classList.add('new')}
