@@ -12,7 +12,7 @@ from cs2eval.report import (clock, describe, final_score, round_figure, round_ti
 from cs2eval.plays import LABELS
 from cs2eval.wpa import analyze
 
-SAMPLES = sorted((Path(__file__).parents[1] / "samples").iterdir())
+SAMPLES = sorted(p for p in (Path(__file__).parents[1] / "samples").iterdir() if p.is_dir())
 
 st.set_page_config(page_title="cs2-eval", layout="wide")
 

@@ -202,6 +202,15 @@ python scripts/make_figures.py
 
 The download can be stopped and restarted. Set `HF_TOKEN` to a read-only Hugging Face token for a higher rate limit. Dataset revisions are pinned, and every file used is listed in [data/manifest.csv](data/manifest.csv) and [data/manifest_cs25k.csv](data/manifest_cs25k.csv). `reports/features.md` was made with an earlier, smaller set of 652 matches.
 
+## Licence
+
+Free for non-commercial use, with credit. It comes in two parts:
+
+- **The code** is under the [PolyForm Noncommercial License 1.0.0](LICENSE). If you share it or a changed version, pass on the licence and its "Required Notice" line.
+- **The trained model**, in `src/cs2eval/assets/`, is under [CC BY-NC 4.0](src/cs2eval/assets/LICENSE). If you share it, credit Myzda, link to this repository and the licence, and say what you changed.
+
+You may share the replays and reports you make with it freely. For commercial use of the code, please ask first. The model can't be used commercially, because one of its datasets doesn't allow it.
+
 ## Data credits
 
 The matches come from four public datasets on Hugging Face, whose authors collected them from HLTV:
@@ -211,6 +220,6 @@ The matches come from four public datasets on Hugging Face, whose authors collec
 - [cs2povarchive/cs2-demos](https://huggingface.co/datasets/cs2povarchive/cs2-demos), Apache-2.0: the earlier test, and the match in `samples/`, which is reduced to the fields this project reads
 - [ArnieRamesh/CounterStrike-Dataset](https://huggingface.co/datasets/ArnieRamesh/CounterStrike-Dataset) (CounterStrike-25K), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): training and the main test
 
-The last one forbids commercial use, and the trained model learned from it, so **don't use the model in this repository commercially**.
+The last one forbids commercial use, which is why the model does too.
 
 The WPA approach follows Xenopoulos et al., [Valuing Player Actions in Counter-Strike: Global Offensive](https://arxiv.org/pdf/2011.01324) (2020). Demos are parsed with [demoparser2](https://github.com/LaihoE/demoparser).

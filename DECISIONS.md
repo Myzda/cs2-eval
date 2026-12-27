@@ -60,6 +60,9 @@ One line of reasoning each.
 - **A death is only labelled a mistake if no teammate was in place to trade it.** Otherwise every lost duel would be a blunder. The last player alive is never blamed for this.
 - **A defuse is labelled once, when it lands,** for everything it added since it began. An abandoned defuse earns no label.
 
+## Licence
+- **PolyForm Noncommercial for the code, CC BY-NC 4.0 for the model.** Commercial use of the code stays with the owner. The model has to be non-commercial because of CounterStrike-25K; a commercial version needs retraining without it.
+
 ## Report and app
 - **The installers bring their own Python** (through `uv`, pinned by checksum) and keep everything in one folder, so nothing else on the computer changes. GitHub tests them on Windows, Mac and Linux whenever they change.
 - **The app reads the trees itself** (`trees.py`), because LightGBM needs extra software on a Mac. The answers are the same to 15 digits.
