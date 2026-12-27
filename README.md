@@ -12,7 +12,7 @@ The model is trained on 4,243 professional CS2 maps and tested on 395 later ones
 
 **A 2D replay in the browser.** Drop in a demo and watch the match from above, with:
 
-- two bars: the chance of winning the round, and the chance of winning the map
+- two bars: the chance of winning the round, and the chance of winning the map; hover over a side to see how many points it is ahead
 - players, view directions, shots, smokes, fires, HE explosions and flashes, with a line to everyone who got blinded
 - each team's round type (pistol, eco, force, half buy, full buy) and money
 - a label on the plays that mattered, from brilliant (!!) to blunder (??)
