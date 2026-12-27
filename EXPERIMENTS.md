@@ -71,6 +71,8 @@ For the map-winning model: the current round and the economy both help.
 - The map-winning model needs no correction: 0.5193 before, 0.5191 with the corrected round chance, and a factor of its own makes it 0.0004 worse.
 - Averaging with the networks still helps there, by 0.0020 over LightGBM alone.
 - The gap is not a parsing fault: matches in which nobody left give 0.466.
+- **Rounds with a player missing** were never in the training data. 4v5 works: 0.4562 in 300 rounds, 77.7% right (full rounds of the same matches: 0.4446, 77.8%), so the app rates them. With three or fewer players left, the small team won 28% of 58 rounds and the model said 11%, so those are left out.
+- Helping the smaller team with a fixed shift: 0.004 better at best, on the same rounds it was chosen on, so not used.
 - These matches have now been looked at. A correction or training that uses them needs other matches for a clean test.
 
 ## Not tried yet
@@ -78,7 +80,6 @@ For the map-winning model: the current round and the economy both help.
 - Real map geometry (walls and boxes) for lines of sight, instead of guessing from where players walked. Nuke should gain most.
 - What happened just before: recent shots, sounds and movement.
 - Training on matchmaking matches as well. It needs far more of them than the 284 we have.
-- Rating rounds in which a player is missing (4v5).
 - More Cache, Train and Vertigo matches (ten training maps or fewer each).
 
 ## Data sources

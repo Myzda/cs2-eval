@@ -114,3 +114,32 @@ def test_matchmaking_is_recognised():
     assert _mode(snaps(11)) == "Premier" and _mode(snaps(12)) == "Competitive"
     assert _mode(snaps(11.0)) == "Premier"
     assert _mode(snaps(-1)) is None and _mode(snaps(float("nan"))) is None and _mode({}) is None
+
+
+def test_left_out_rounds_keep_their_place_and_the_score_is_the_real_one(model):
+    from cs2eval.report import final_score, left_out, to_html
+    from cs2eval.wpa import analyze
+
+    class Leaver(FakeDemoParser):
+        """The first round starts without some of the CTs."""
+
+        gone = CT_IDS[3:]
+
+        def parse_ticks(self, props, **k):
+            df = super().parse_ticks(props, **k)
+            return df[~((df["tick"] < 3000) & df["steamid"].isin([int(i) for i in self.gone]))].reset_index(drop=True)
+
+    full = analyze(parse_dem("match.dem", parser=FakeDemoParser()), model)
+    assert left_out(full) == "" and full.match.rounds["round_num"].to_list() == [1, 2]
+    a = analyze(parse_dem("match.dem", parser=Leaver(), fewest=4), model)
+    assert a.match.rounds["round_num"].to_list() == [2]
+    assert final_score(a) == final_score(full)
+    assert left_out(a) == "1 of 2 rounds is not rated (round 1): a team had fewer than four players."
+    assert left_out(a) in to_html(a)
+
+    class One(Leaver):
+        gone = CT_IDS[4:]
+
+    assert parse_dem("match.dem", parser=One()).rounds.height == 1  # training uses full rounds only
+    a = analyze(parse_dem("match.dem", parser=One(), fewest=4), model)
+    assert a.match.rounds["round_num"].to_list() == [1, 2] and left_out(a) == ""

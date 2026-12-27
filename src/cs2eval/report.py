@@ -76,6 +76,11 @@ def swing_size(e: dict) -> str:
     return f"{round(e['size'] * 100)} points to {'T' if e['delta_t'] > 0 else 'CT'}"
 
 
+LEFT_OUT = {"not_5v5": "a team had fewer than four players", "no_winner": "no winner was recorded",
+            "bad_ticks": "the demo has no complete record", "missing_defuse": "the demo has no complete record",
+            "missing_plant": "the demo has no complete record", "knife": "only knives were used"}
+
+
 def round_title(r: dict) -> str:
     side = f"{r['t_team'] or 'T'} (T) {r['t_score']}\u2013{r['ct_score']} {r['ct_team'] or 'CT'} (CT)"
     return f"Round {r['round_num']}: {side}. {r['winner']} wins, {REASONS.get(r['reason'], r['reason'])}"
@@ -125,16 +130,39 @@ def _wide(a: Analysis) -> tuple[list[dict], dict]:
 
 def final_score(a: Analysis) -> tuple[str, int, str, int]:
     t0, ct0 = a.team_names()
-    last = a.match.rounds.sort("round_num").row(-1, named=True)
+    rounds, people = a.match.rounds.sort("round_num"), a.match.players
+    last = rounds.row(-1, named=True)
     t = (last["t_score"] or 0) + (last["winner"] == "T")
     ct = (last["ct_score"] or 0) + (last["winner"] == "CT")
-    # In the last round the team that started T may be playing CT.
-    side = (a.match.players.filter(pl.col("player_id").is_in(
-        a.match.players.filter((pl.col("round_num") == a.match.rounds["round_num"].min())
-                               & (pl.col("side") == "T"))["player_id"].unique().implode())
-        & (pl.col("round_num") == last["round_num"]))["side"])
-    swapped = side.len() > 0 and (side == "CT").mean() > 0.5
+    now_t = set(people.filter((pl.col("round_num") == last["round_num"]) & (pl.col("side") == "T"))["player_id"])
+    if "eco" in a.match.extras and a.match.extras["ends"].height:  # the scoreboard, which also has rounds left out here
+        board = a.match.extras["eco"].filter(pl.col("tick") == a.match.extras["ends"]["tick"].max())
+        score = dict(board.group_by("team_num").agg(pl.col("team_rounds_total").max()).iter_rows())
+        if None not in (score.get(2), score.get(3)) and score[2] + score[3] >= t + ct:
+            t, ct = int(score[2]), int(score[3])
+            now_t = set(board.filter(pl.col("team_num") == 2)["steamid"])
+    # At the end the team that started T may be playing CT.
+    began = set(people.filter((pl.col("round_num") == rounds["round_num"][0]) & (pl.col("side") == "T"))["player_id"])
+    swapped = len(began & now_t) * 2 < len(began)
     return (t0, ct, ct0, t) if swapped else (t0, t, ct0, ct)
+
+
+def left_out(a: Analysis) -> str:
+    """A sentence about the rounds that count for the score but are not rated, or nothing."""
+    _, s0, _, s1 = final_score(a)
+    gone = sorted(set(range(1, s0 + s1 + 1)) - set(a.match.rounds["round_num"]))
+    if not gone:
+        return ""
+    spans = []
+    for n in gone:
+        if spans and spans[-1][1] == n - 1:
+            spans[-1][1] = n
+        else:
+            spans.append([n, n])
+    which = ", ".join(str(x) if x == y else f"{x}\u2013{y}" for x, y in spans)
+    why = [t for k, t in LEFT_OUT.items() if a.match.dropped_rounds.get(k)] or ["the demo has no complete record of them"]
+    return (f"{len(gone)} of {s0 + s1} rounds {'is' if len(gone) == 1 else 'are'} not rated (round{'s' * (len(gone) > 1)} {which}): "
+            + "; ".join(dict.fromkeys(why)) + ".")
 
 
 def to_markdown(a: Analysis) -> str:
@@ -265,12 +293,13 @@ def to_html(a: Analysis) -> str:
         heat += f"<tr><td class=l>{esc(p['name'])}</td>" + "".join(
             f"<td style='{_tint(v)}'>{points(v)}</td>" for v in vals) + "</tr>"
     sub = " \u00b7 ".join(esc(x) for x in (m["map_name"], m.get("mode") and f"{m['mode']}, win chances adjusted for matchmaking", m.get("event"), m.get("date")) if x)
+    note = f"<p>{esc(left_out(a))}</p>" if left_out(a) else ""
     blob = json.dumps(data).replace("<", "\\u003c")
     title = f"{esc(t0)} {s0}\u2013{s1} {esc(t1)}"
     return f"""<!DOCTYPE html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>{title} · cs2-eval</title>
 <style>{CSS}</style><script>{get_plotlyjs()}</script></head><body><main>
-<h1>{title}</h1><p class=muted>{sub}</p>
+<h1>{title}</h1><p class=muted>{sub}</p>{note}
 <h2>Players</h2><p>WPA is in rounds: +1.00 means a player's actions added one full round win.
 A kill gives the attacker what it costs the victim.</p>
 <div class=card><table><tr><th class=l>Player</th><th class=l>Team</th><th>K</th><th>D</th><th>WPA</th>

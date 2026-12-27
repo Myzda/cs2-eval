@@ -2,11 +2,11 @@
 
 The model learned only from professional matches. These are public Valve matchmaking demos from [dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). The model was not trained on them; only the correction at the end was learned from them.
 
-- Demos: 286, used: 284, Competitive: 31, Premier: 253
-- Rounds: 5,510, game states: 231,275
-- Different people: 2,534
+- Demos: 286, with full 5v5 rounds: 284, Competitive: 31, Premier: 253
+- Full 5v5 rounds: 5,510, game states: 231,275
+- Different people: 2,543
 - The collector kept these demos to look at again and says that being included is not an accusation against anyone. Suspected cheaters may still be more common here than usual, and a few people are in many of the matches.
-- Rounds left out: not_5v5 336
+- Rounds left out: knife 1
 
 | | Maps | Log loss (95% range) | Expected by the model | Right winner | AUC | Calibration error |
 |---|---:|---:|---:|---:|---:|---:|
@@ -65,3 +65,15 @@ To test this fairly, the factor was learned on four fifths of the matches and tr
 | 75.0% | 71.1% | 70.9% | 16,779 |
 | 85.1% | 80.7% | 81.4% | 17,609 |
 | 97.0% | 95.1% | 94.5% | 42,410 |
+
+## When a player is missing
+
+All results above are from rounds that started 5 against 5. These started with fewer, because someone had left. The model never saw such rounds in training. The numbers include the correction.
+
+| Smaller team | Matches | Rounds | Log loss (95% range) | Right winner | Its chance at the start | It won |
+|---|---:|---:|---:|---:|---:|---:|
+| None, same matches | 67 | 947 | 0.4446 (0.418 to 0.474) | 77.8% | – | – |
+| 4 players | 63 | 300 | 0.4562 (0.393 to 0.519) | 77.7% | 31.0% | 36.3% |
+| 3 or fewer | 14 | 58 | 0.4751 (0.136 to 0.774) | 80.1% | 10.9% | 27.6% |
+
+So the app rates rounds with four players in a team like any other. With three or fewer there are too few rounds to trust it, and the small team seems to win more often than the model says, so those are left out.

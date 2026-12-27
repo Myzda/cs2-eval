@@ -46,7 +46,7 @@ def one(file: str, name: str, out: Path, salt: str) -> str:
 
     from cs2eval.dataset import match_states
     from cs2eval.demo import parse_dem
-    from cs2eval.model import WinProbModel, encode
+    from cs2eval.model import WinProbModel
     dem, info = out / f"{name}.dem", {"match": name}
     try:
         with get(f"{HUB}/datasets/{REPO}/resolve/{REV}/{urllib.parse.quote(file)}") as r, dem.open("wb") as fh:
@@ -62,15 +62,17 @@ def one(file: str, name: str, out: Path, salt: str) -> str:
         info["people"] = sorted(hashlib.sha256((salt + str(i)).encode()).hexdigest()[:12] for i in last.steamid)
         if info["mode"] == "Wingman":
             raise ValueError("wingman (2v2)")
-        m = parse_dem(dem)
+        m = parse_dem(dem, fewest=1)  # the report looks at rounds with missing players separately
         info |= {"rounds": m.rounds.height, "dropped": dict(m.dropped_rounds)}
         _model = _model or WinProbModel.load()
         played = m.rounds.filter(pl.col("reason").is_in(list(PLAYED_OUT)))
         info["not_played_out"] = sorted(set(m.rounds["reason"]) - PLAYED_OUT)
         s = match_states(m, _model.geo).filter(pl.col("round_num").is_in(played["round_num"].to_list()))
-        s = s.with_columns(p=pl.Series(_model.predict(s)), p_trees=pl.Series(
-            _model.booster.predict(encode(s, _model.categories))),
-            match_id=pl.lit(name), map_id=pl.lit(name))
+        first = m.players.filter(pl.col("tick") == pl.col("tick").min().over("round_num"), pl.col("alive"))
+        size = first.group_by("round_num").agg(start_t=(pl.col("side") == "T").sum().cast(pl.Int32),
+                                               start_ct=(pl.col("side") == "CT").sum().cast(pl.Int32))
+        s = s.with_columns(p=pl.Series(_model.predict(s)), match_id=pl.lit(name), map_id=pl.lit(name)).join(
+            size, on="round_num", how="left", maintain_order="left")
         s.write_parquet(out / f"{name}.parquet")
         info["status"] = "ok"
     except Exception as e:  # one bad file must not stop the run; it is recorded

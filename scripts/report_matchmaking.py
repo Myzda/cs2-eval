@@ -17,7 +17,7 @@ from cs2eval.train import ece
 DATA = Path("data")
 PRO = next((p for p in (DATA, DATA / "v3") if (p / "players.bin").exists()), DATA)
 BANDS = [(0, 10_000), (10_000, 15_000), (15_000, 20_000), (20_000, 25_000), (25_000, 99_999)]
-USE = ["match_id", "round_num", "kind", "t_win", "p", "p_trees", *FEATURES]
+USE = ["match_id", "round_num", "kind", "t_win", "p", "start_t", "start_ct", *FEATURES]
 
 
 def losses(y, p):
@@ -100,14 +100,16 @@ def main() -> None:
     meta = pl.DataFrame({"match_id": [i["match"] for i in ok], "mode": [i["mode"] for i in ok],
                          "rating": [float(np.mean(i["ratings"])) if i["mode"] == "Premier" and len(i["ratings"]) >= 5
                                     else None for i in ok]}, schema_overrides={"rating": pl.Float64})
+    fewest = pl.min_horizontal("start_t", "start_ct")
+    short, mm = mm.filter(fewest < 5), mm.filter(fewest == 5)
     mm = mm.join(meta, on="match_id", how="left", maintain_order="left")
     pro = professional()
     premier = mm.filter(pl.col("mode") == "Premier")
     out = ["# Matchmaking test", "", "The model learned only from professional matches. These are public Valve matchmaking demos from "
            "[dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). The model was not trained on them; only the correction at the end was learned from them.", "",
-           f"- Demos: {len(info)}, used: {len(ok)}, " + ", ".join(
-               f"{m}: {sum(i['mode'] == m for i in ok)}" for m in sorted({i["mode"] for i in ok})),
-           f"- Rounds: {mm.unique(['match_id', 'round_num']).height:,}, game states: {mm.height:,}",
+           f"- Demos: {len(info)}, with full 5v5 rounds: {mm['match_id'].n_unique()}, " + ", ".join(
+               f"{m}: {mm.filter(pl.col('mode') == m)['match_id'].n_unique()}" for m in sorted({i["mode"] for i in ok})),
+           f"- Full 5v5 rounds: {mm.unique(['match_id', 'round_num']).height:,}, game states: {mm.height:,}",
            f"- Different people: {len({p for i in ok for p in i['people']}):,}",
            "- The collector kept these demos to look at again and says that being included is not an accusation against anyone. "
            "Suspected cheaters may still be more common here than usual, and a few people are in many of the matches.",
@@ -155,6 +157,21 @@ def main() -> None:
     for b in range(10):
         i = np.minimum((p * 10).astype(int), 9) == b
         out.append(f"| {p[i].mean():.1%} | {used[i].mean():.1%} | {y[i].mean():.1%} | {i.sum():,} |")
+    out += ["", "## When a player is missing", "",
+            "All results above are from rounds that started 5 against 5. These started with fewer, because someone had left. The model never saw "
+            "such rounds in training. The numbers include the correction.", "",
+            "| Smaller team | Matches | Rounds | Log loss (95% range) | Right winner | Its chance at the start | It won |",
+            "|---|---:|---:|---:|---:|---:|---:|"]
+    in_these = mm.filter(pl.col("match_id").is_in(short["match_id"].unique().to_list()))
+    for name, d in (("None, same matches", in_these), ("4 players", short.filter(fewest == 4)), ("3 or fewer", short.filter(fewest < 4))):
+        y, p = d["t_win"].to_numpy().astype(float), sigmoid(MATCHMAKING_SLOPE * logit(d["p"].to_numpy()))
+        lo, hi = interval(d, losses(y, p))
+        start, t_small = (d["kind"] == "start").to_numpy(), (d["start_t"] < d["start_ct"]).to_numpy()
+        view = lambda v: "–" if name.startswith("None") else f"{np.where(t_small, v, 1 - v)[start].mean():.1%}"
+        out.append(f"| {name} | {d['match_id'].n_unique()} | {d.unique(['match_id', 'round_num']).height} | {log_loss(y, p):.4f} ({lo:.3f} to {hi:.3f}) | "
+                   f"{((p > .5) == y).mean():.1%} | {view(p)} | {view(y)} |")
+    out += ["", "So the app rates rounds with four players in a team like any other. With three or fewer there are too few rounds to trust it, "
+            "and the small team seems to win more often than the model says, so those are left out."]
     Path("reports/matchmaking.md").write_text("\n".join(out) + "\n")
     print("\n".join(out))
 

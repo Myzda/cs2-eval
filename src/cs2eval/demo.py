@@ -20,6 +20,7 @@ REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exp
 PLAYER_PROPS = ["X", "Y", "Z", "health", "armor_value", "has_helmet", "has_defuser",
                 "current_equip_value", "is_alive", "team_num", "team_rounds_total",
                 "team_clan_name", "inventory", "last_place_name", "comp_rank_type"]
+FEWEST = 4  # players a team needs for a round to be rated in the app; tested in reports/matchmaking.md
 MODES = {11: "Premier", 12: "Competitive"}  # Valve matchmaking; other servers write -1
 EVENTS = ["round_freeze_end", "round_end", "player_death", "player_hurt", "bomb_planted",
           "bomb_defused"]
@@ -111,8 +112,9 @@ def _defuse_attempts(parser, windows: list[tuple[int, int]]) -> list[dict]:
     return [d for d in out if d["stop"] - d["start"] >= MIN_DEFUSE]
 
 
-def parse_dem(path: str | Path, parser=None, extras: bool = True) -> Match:
-    """Parse a CS2 demo. `parser` can be injected for tests."""
+def parse_dem(path: str | Path, parser=None, extras: bool = True, fewest: int = 5) -> Match:
+    """Parse a CS2 demo. `parser` can be injected for tests. fewest: players a team needs at the
+    start of a round; training and tests use full rounds only."""
     path = Path(path)
     if parser is None:
         from demoparser2 import DemoParser
@@ -174,7 +176,7 @@ def parse_dem(path: str | Path, parser=None, extras: bool = True) -> Match:
              "t_team": team["T"], "ct_team": team["CT"]}
         why = drop_reason(r, len(start["T"]), len(start["CT"]), bool(rd), len(rk),
                           sum("knife" in str(k.get("weapon")) or "bayonet" in str(k.get("weapon"))
-                              for k in rk))
+                              for k in rk), fewest)
         if why:
             dropped[why] += 1
             continue
@@ -223,7 +225,7 @@ def parse_dem(path: str | Path, parser=None, extras: bool = True) -> Match:
             "tick_rate": float(TICK_RATE), "event": None, "patch": header.get("patch_version"), "mode": _mode(snaps),
             "match_name": path.stem}
     if not rows["rounds"]:
-        raise ValueError("no complete 5v5 rounds found. Only full 5v5 matches work, and the file must be complete")
+        raise ValueError("no complete rounds found with at least four players in each team. Only normal 5v5 matches work, and the file must be complete")
     match = Match.from_rows(meta, rows, dropped).without_uncounted_rounds()
     if extras:
         from .extras import read_extras
@@ -237,5 +239,5 @@ def load_match(path: str | Path) -> Match:
     if path.is_dir():
         return Match.load(path)
     if path.suffix == ".dem":
-        return parse_dem(path)
+        return parse_dem(path, fewest=FEWEST)
     raise ValueError(f"Unsupported file type: {path.name} (expected a CS2 .dem file)")

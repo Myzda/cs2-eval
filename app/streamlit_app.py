@@ -7,7 +7,7 @@ import streamlit as st
 
 from cs2eval.demo import load_match
 from cs2eval.model import WinProbModel
-from cs2eval.report import (clock, describe, final_score, round_figure, round_title,
+from cs2eval.report import (clock, describe, final_score, left_out, round_figure, round_title,
                             swing_size, to_html, play_counts)
 from cs2eval.plays import LABELS
 from cs2eval.wpa import analyze
@@ -54,6 +54,8 @@ except Exception as e:  # demoparser2 raises plain Exceptions on broken files
 t0, s0, t1, s1 = final_score(a)
 st.header(f"{t0} {s0}\u2013{s1} {t1}")
 st.caption(a.match.meta["map_name"])
+if left_out(a):
+    st.info(left_out(a))
 st.download_button("Download the full HTML report", page, f"{name.split('.')[0]}.html", "text/html")
 
 st.subheader("Players")

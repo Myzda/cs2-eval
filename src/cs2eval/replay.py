@@ -15,10 +15,10 @@ import numpy as np
 import polars as pl
 
 from .context import ROUND_TYPES, buys, with_looks
-from .demo import TICK_RATE, parse_dem
+from .demo import FEWEST, TICK_RATE, parse_dem
 from .mapdraw import map_for
 from .model import WinProbModel
-from .report import REASONS, describe, final_score, weapon_name
+from .report import REASONS, describe, final_score, left_out, weapon_name
 from .plays import LABELS
 from .tables import Match
 from .valvemaps import improve
@@ -63,7 +63,9 @@ def _frames(parser, match: Match, index: dict[str, int]) -> dict[int, dict]:
     spans = {r["round_num"]: (r["freeze_end_tick"], r["end_tick"]) for r in match.rounds.iter_rows(named=True)}
     ticks = {rn: list(range(a, b + 1, STEP)) for rn, (a, b) in spans.items()}
     df = _table(parser.parse_ticks(PROPS, ticks=sorted(t for ts in ticks.values() for t in ts)))
-    df = df.with_columns(pl.col("steamid").cast(pl.String)).filter(pl.col("team_num").is_in([2, 3]))
+    # Whole numbers come as floats once somebody has left the match.
+    df = df.with_columns(pl.col("steamid").cast(pl.String), pl.col("team_num", "health", "armor_value").cast(pl.Int64)).filter(
+        pl.col("team_num").is_in([2, 3]))
     out = {}
     by_tick = df.sort("tick")
     all_ticks = by_tick["tick"]
@@ -223,7 +225,7 @@ def build(a: Analysis, parser) -> dict:
     t0, s0, t1, s1 = final_score(a)
     return {
         "version": 2, "labels": {k: list(v) for k, v in LABELS.items()}, "fps": FPS, "name": m.meta["match_name"], "map": m.meta["map_name"], "mode": m.meta.get("mode"),
-        "drawing": improve(m.meta["map_name"], map_for(m.meta["map_name"], m.players)), "final": [t0, s0, t1, s1],
+        "drawing": improve(m.meta["map_name"], map_for(m.meta["map_name"], m.players)), "final": [t0, s0, t1, s1], "left_out": left_out(a),
         "players": [{"name": p["name"], "team": p["team"], "k": p["kills"], "d": p["deaths"], "wpa": round(p["wpa"], 2),
                      "rounds": {rn: round(grid[p["player_id"], rn], 3) for rn in won if (p["player_id"], rn) in grid}}
                     for p in table],
@@ -234,7 +236,7 @@ def build(a: Analysis, parser) -> dict:
 
 def from_demo(path: str | Path, model: WinProbModel | None = None, name: str | None = None) -> dict:
     """Read a .dem file and return the replay document."""
-    match = parse_dem(path)
+    match = parse_dem(path, fewest=FEWEST)
     if name:
         match.meta["match_name"] = name
     from demoparser2 import DemoParser

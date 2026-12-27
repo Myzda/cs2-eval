@@ -14,7 +14,8 @@ One line of reasoning each.
 
 ## Parsing
 - **demoparser2 only, no awpy.** Its built-in win-probability model and map files are not needed.
-- **Rounds that are not 5v5 at freeze end are dropped**, along with warmup, knife and incomplete rounds.
+- **Training and tests use only rounds that are 5v5 at freeze end.** The app also rates rounds with four players in a team, because the test in `reports/matchmaking.md` showed that it works. Warmup, knife and incomplete rounds are always dropped.
+- **Rounds keep their number from the scoreboard**, and the final score is read from it, so a round left out changes neither.
 - **Rounds that never reached the scoreboard are dropped.** If a later round starts from the same total score, the earlier one was a knife round or was replayed. This caught 13 rounds the knife-kill rule missed.
 - **The bombsite comes from the planter's callout**, because the event's `site` is only an entity number. Without a callout, the closest site is used.
 

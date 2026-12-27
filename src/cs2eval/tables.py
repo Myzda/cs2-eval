@@ -74,17 +74,19 @@ class Match:
 
     def without_uncounted_rounds(self) -> "Match":
         """Drop rounds that never reached the scoreboard: knife rounds, and rounds replayed
-        after a restart. A later round then starts from the same total score, or a lower one."""
+        after a restart. A later round then starts from the same total score, or a lower one.
+        The others get the number they have on the scoreboard, so a round left out leaves a gap."""
         total = (self.rounds["t_score"] + self.rounds["ct_score"]).to_list()
         keep = [n for i, n in enumerate(self.rounds["round_num"]) if all(t > total[i] for t in total[i + 1:])]
         gone = self.rounds.height - len(keep)
-        if not gone:
+        real = [t + 1 for n, t in zip(self.rounds["round_num"], total) if n in set(keep)]
+        if self.rounds["round_num"].to_list() == real:
             return self
-        new = pl.DataFrame({"round_num": keep, "new": range(1, len(keep) + 1)},
+        new = pl.DataFrame({"round_num": keep, "new": real},
                            schema={"round_num": INT, "new": INT})
         frames = {n: getattr(self, n).join(new, on="round_num", maintain_order="left")
                   .with_columns(round_num=pl.col("new")).select(list(SCHEMAS[n])) for n in SCHEMAS}
-        return Match(meta=self.meta, dropped_rounds={**self.dropped_rounds, "not_counted": gone},
+        return Match(meta=self.meta, dropped_rounds=self.dropped_rounds | ({"not_counted": gone} if gone else {}),
                      extras=self.extras, **frames)
 
     def save(self, folder: str | Path) -> None:
@@ -108,13 +110,14 @@ class Match:
 
 
 def drop_reason(r: dict, n_t: int, n_ct: int, has_defuse: bool, n_kills: int,
-                n_knife_kills: int) -> str | None:
-    """Why a round must not be used, or None if it is a normal complete round."""
+                n_knife_kills: int, fewest: int = 5) -> str | None:
+    """Why a round must not be used, or None if it is a normal complete round.
+    fewest: players a team needs at the start."""
     if r["winner"] not in ("T", "CT"):
         return "no_winner"
     if not r["freeze_end_tick"] or not r["end_tick"] or r["end_tick"] <= r["freeze_end_tick"]:
         return "bad_ticks"
-    if n_t != 5 or n_ct != 5:
+    if not (fewest <= n_t <= 5 and fewest <= n_ct <= 5):
         return "not_5v5"
     if n_kills >= 3 and n_knife_kills == n_kills:
         return "knife"

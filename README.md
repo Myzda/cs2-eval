@@ -191,7 +191,7 @@ The chance of winning the map combines the exact value of the score, the chance 
 ## Limitations
 
 - **Trained on professional matches only.** In matchmaking it is less accurate, also after the correction [above](#in-matchmaking).
-- **Only full 5v5 rounds are rated.** After a player leaves, the rounds without them are skipped. In the matchmaking test that was 6% of rounds.
+- **Rounds need at least four players in each team.** Rounds with one player missing are rated as well as full ones. With fewer, there were too few examples to trust the model, so those are left out. The page then says which rounds are missing and still shows the real score.
 - **More than half of the training maps are Dust2.** Train, Vertigo and Cache have ten training maps or fewer each, so expect less there. Hostage maps are refused.
 - **The last seconds of a contested defuse are rough.** With a T still alive, the model reacts too slowly as the defuse nears its end, because there are few examples.
 - **Lines of sight are an estimate.** They are weakest on Nuke, where the floors overlap, and don't know about boxes you can see over.

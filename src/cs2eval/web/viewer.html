@@ -6,7 +6,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
 button{font:inherit;color:inherit}button:focus-visible,[tabindex]:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px}
 header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-header a{color:var(--dim)}h1{font-size:17px;margin:0;font-weight:600}.sub{color:var(--dim)}.grow{flex:1}
+header a{color:var(--dim)}h1{font-size:17px;margin:0;font-weight:600}.sub{color:var(--dim)}.note{color:#e8c468;font-size:12px}.grow{flex:1}
 .stage{display:grid;grid-template-columns:52px 52px minmax(0,1fr) 330px;gap:12px;padding:12px 16px;height:calc(100vh - 226px);min-height:430px}
 .meter{display:flex;flex-direction:column;gap:5px;min-height:0;text-align:center;font-size:12px;color:var(--dim)}.nomap .meter.mapwin{display:none}.nomap .stage{grid-template-columns:52px minmax(0,1fr) 330px}
 .bar{flex:1;position:relative;background:var(--ct);border-radius:5px;overflow:hidden}
@@ -52,7 +52,7 @@ td,th{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line)}td:nt
 <div id="tip" hidden></div>
 <div id="msg">Loading the match…</div>
 <div id="app" hidden>
-<header><h1 id="title"></h1><span class="sub" id="where"></span><span class="grow"></span>
+<header><h1 id="title"></h1><span class="sub" id="where"></span><span class="note" id="gone" hidden></span><span class="grow"></span>
 <a id="home" href="/">Open another demo</a><a id="save" href="replay.html" download>Save as one file</a></header>
 <div class="stage">
  <div class="meter"><div class="bar" id="bar" role="img"><div class="fill"></div><div class="half"></div><b class="hi"></b><b class="lo"></b></div>Round</div>
@@ -180,7 +180,7 @@ function tick(now){if(!playing)return;const dt=Math.min(.1,(now-last)/1000);last
 const jump=d=>{const e=d>0?R.events.find(e=>e.t>t+.05):R.events.filter(e=>e.t<t-.05).pop();seek(e?e.t:d>0?R.seconds:0)};
 async function start(){
  D=await load();floors=await Promise.all(D.drawing.floors.map(async f=>{const img=new Image();img.src=f.image;await img.decode();return{...f,img}}));
- const[a,x,b,y]=D.final;$('title').textContent=document.title=`${a} ${x}–${y} ${b}`;if(D.mode)$('where').title='Win chances are adjusted for matchmaking, where leads are lost more often than in professional matches.';if(EMBED)$('home').hidden=$('save').hidden=true;
+ const[a,x,b,y]=D.final;$('title').textContent=document.title=`${a} ${x}–${y} ${b}`;if(D.left_out){$('gone').textContent=D.left_out;$('gone').hidden=false}if(D.mode)$('where').title='Win chances are adjusted for matchmaking, where leads are lost more often than in professional matches.';if(EMBED)$('home').hidden=$('save').hidden=true;
  $('rounds').replaceChildren(...D.rounds.map((r,i)=>{const e=el('button','',r.n);e.style.setProperty('--c',COL[r.winner]);e.title=`${r.winner} won: ${r.reason}`;e.onclick=()=>round(i);return e}));
  $('speeds').replaceChildren(...[.5,1,2,4].map(s=>{const e=el('button','',s+'×');e.setAttribute('aria-pressed',s===1);e.onclick=()=>{speed=s;[...$('speeds').children].forEach(c=>c.setAttribute('aria-pressed',c===e))};return e}));
  $('plays').replaceChildren(...D.swings.map(s=>{const li=el('li'),e=el('button');e.append(el('span','sub',`Round ${s.round}, ${clock(s.t)}`),el('span','',s.text),change(s),...tags(D.rounds.find(r=>r.n===s.round),s.t));e.onclick=()=>{round(D.rounds.findIndex(r=>r.n===s.round),Math.max(0,s.t-4));scrollTo({top:0,behavior:'smooth'});if(!playing)play(true)};li.append(e);return li}));

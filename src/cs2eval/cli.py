@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .demo import load_match
 from .model import WinProbModel
-from .report import final_score, to_html, to_markdown
+from .report import final_score, left_out, to_html, to_markdown
 from .wpa import analyze
 
 
@@ -62,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.markdown:
         a.markdown.write_text(to_markdown(result), encoding="utf-8")
     t0, s0, t1, s1 = final_score(result)
-    print(f"{t0} {s0}-{s1} {t1} on {result.match.meta['map_name']}, {result.rounds.height} rounds")
+    print(f"{t0} {s0}-{s1} {t1} on {result.match.meta['map_name']}, {result.rounds.height} rounds rated")
+    if left_out(result):
+        print(left_out(result))
     for p in result.players().head(3).iter_rows(named=True):
         print(f"  {p['name']}: WPA {p['wpa']:+.2f}")
     print(f"Report: {out}")

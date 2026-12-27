@@ -127,3 +127,25 @@ def test_site():
         assert job["status"] == "failed" and "not a CS2 demo" in job["error"]
         assert web.get(f"/r/{r.json()['id']}/data").status_code == 404
         assert [p.name for p in web.app.state.jobs.folder.iterdir()] == ["sample.replay"]  # nothing is left behind
+
+
+def test_a_player_who_leaves_does_not_break_the_replay():
+    """Whole numbers then arrive as floats, with gaps."""
+    import pandas as pd
+
+    from cs2eval.replay import _frames
+    from cs2eval.tables import Match
+
+    class Parser:
+        def parse_ticks(self, props, ticks):
+            rows = [{"tick": t, "steamid": i, "name": "p", "X": 0.0, "Y": 0.0, "Z": 0.0, "yaw": 0.0, "flash_duration": 0.0,
+                     "active_weapon_name": "AK-47", "is_alive": not gone, "team_num": None if gone else 2 + i % 2,
+                     "health": None if gone else 100, "armor_value": None if gone else 50}
+                    for t in ticks for i in range(1, 4) for gone in [i == 3 and t > 100]]
+            return pd.DataFrame(rows)
+
+    m = Match.from_rows({}, {"rounds": [{"round_num": 1, "freeze_end_tick": 0, "end_tick": 200}]})
+    got = _frames(Parser(), m, {"1": 0, "2": 1, "3": 2})[1]
+    left = next(p for p in got["players"] if p["i"] == 2)
+    assert left["n"] < got["frames"] and left["hp"] == [[0, 100]] and len(got["players"]) == 3
+    json.dumps(got, allow_nan=False)
