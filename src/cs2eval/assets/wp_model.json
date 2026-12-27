@@ -89,12 +89,12 @@
    "learning_rate": 0.08
   },
   "trees": 313,
-  "networks": 3,
+  "networks": 5,
   "test": {
-   "log_loss": 0.4242,
-   "brier": 0.1421,
-   "auc": 0.8778,
-   "ece": 0.0118
+   "log_loss": 0.4217,
+   "brier": 0.1411,
+   "auc": 0.8795,
+   "ece": 0.0134
   }
  }
 }
