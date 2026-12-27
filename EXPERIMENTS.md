@@ -58,10 +58,7 @@ For the map-winning model: the current round and the economy both help.
 | Platt scaling, isotonic scaling | no gain; isotonic also creates flat steps |
 | Learning from the model's own estimate 10 to 20 s later instead of only the result (LightGBM) | +0.0002 to +0.0005; averaged with the normal model −0.0002 |
 | LightGBM with 15, 31 or 127 leaves instead of 63 | 0.0002 to 0.0005 worse |
-
-## Running now
-
-- **CS2RB data** ([source](https://github.com/williambishop-research/cs2rb), CC BY 4.0): 8,353 more maps and 179,699 rounds, one state every 5 seconds. It has positions, views, health, bomb and money, but no weapons, armour or grenades. Maps that are also in our data were found by comparing round winners and money, and their whole matches were removed. The separate holdout is left out, because its author asks not to train on it. On matches in both datasets, the main features agree with our parser (0.97 to 1.00). The question is whether mixing it into the network's training helps. First version (new maps seen once), on one of five folds: network 0.42372 → 0.42343, whole model 0.42264 → 0.42246, so a gain of only 0.0002. The second version (new maps seen three times) is still training.
+| Mixing CS2RB (8,353 more maps, 179,699 rounds) into the network's training | whole model on one of five folds: −0.0002 with the new maps seen once (95% range −0.0004 to +0.0001), +0.0001 seen three times (−0.0002 to +0.0004). Not a clear gain, so the other folds and the test sets were not run. CS2RB has one state every 5 seconds and no weapons, armour or grenades. Shared matches were removed first, and its holdout was not used |
 
 ## Not tried yet
 
@@ -76,7 +73,7 @@ For the map-winning model: the current round and the economy both help.
 |---|---|
 | blanchon/cs2_dataset_demo, skkwowee/chimera-cs2, cs2povarchive/cs2-demos | used, everything usable is in |
 | CounterStrike-25K (ArnieRamesh/CounterStrike-Dataset) | used; non-commercial licence |
-| CS2RB | being tested |
+| [CS2RB](https://github.com/williambishop-research/cs2rb), CC BY 4.0 | tested, no clear gain, not used |
 | aldigobbler/cs2demos | skipped, no licence |
 | PriceWang/cs2dem | skipped, needs the owner's approval |
 | dkmgaming/cs2-demos | skipped because it is matchmaking; **worth another look for Premier** |
