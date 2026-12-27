@@ -41,6 +41,10 @@ def test_sample_replay_is_complete(replay, match):
         assert max(b - a for a, b in zip(t, t[1:])) <= 0.51  # smooth enough for a live bar
         for p in r["players"]:
             assert unpack(p["pos"]).shape[1] == p["n"] <= r["frames"]
+        assert 4 < r["frames"] / replay["fps"] - r["seconds"] <= 5.2  # the seconds after the round
+        loser = "CT" if r["winner"] == "T" else "T"
+        if "eliminated" in r["reason"]:  # the last kill is in the picture too
+            assert all(p["n"] < r["frames"] for p in r["players"] if p["side"] == loser)
 
 
 def test_deaths_match_kills(replay):
@@ -145,7 +149,7 @@ def test_a_player_who_leaves_does_not_break_the_replay():
             return pd.DataFrame(rows)
 
     m = Match.from_rows({}, {"rounds": [{"round_num": 1, "freeze_end_tick": 0, "end_tick": 200}]})
-    got = _frames(Parser(), m, {"1": 0, "2": 1, "3": 2})[1]
+    got = _frames(Parser(), m, {"1": 0, "2": 1, "3": 2}, {1: 200})[1]
     left = next(p for p in got["players"] if p["i"] == 2)
     assert left["n"] < got["frames"] and left["hp"] == [[0, 100]] and len(got["players"]) == 3
     json.dumps(got, allow_nan=False)

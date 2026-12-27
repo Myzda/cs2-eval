@@ -30,6 +30,7 @@ CURVE_EVERY = 0.5     # seconds
 WEB = Path(__file__).parent / "web"
 PROPS = ["X", "Y", "Z", "yaw", "health", "armor_value", "is_alive", "team_num", "active_weapon_name",
          "flash_duration"]
+AFTER = 5  # seconds shown after a round is decided
 # event, its end event, seconds it lasts if the end is missing
 AREAS = {"smoke": ("smokegrenade_detonate", "smokegrenade_expired", 22.0),
          "fire": ("inferno_startburn", "inferno_expire", 7.0)}
@@ -58,9 +59,20 @@ def _table(df) -> pl.DataFrame:
     return pl.from_pandas(df) if hasattr(df, "to_dict") and len(df) else pl.DataFrame()
 
 
-def _frames(parser, match: Match, index: dict[str, int]) -> dict[int, dict]:
+def _stops(parser, match: Match) -> dict[int, int]:
+    """Per round: the last tick to show. The game goes on for five seconds before everybody respawns."""
+    over = _table(dict(parser.parse_events(["round_officially_ended"])).get("round_officially_ended"))
+    over = sorted(over["tick"].to_list()) if over.height else []
+    out = {}
+    for rn, end in match.rounds.select("round_num", "end_tick").iter_rows():
+        respawn = next((t for t in over if t > end), None)
+        out[rn] = min(end + AFTER * TICK_RATE, end + AFTER * TICK_RATE if respawn is None else respawn - 1)
+    return out
+
+
+def _frames(parser, match: Match, index: dict[str, int], stops: dict[int, int]) -> dict[int, dict]:
     """Per round: number of frames, and per player position, view, health, armor and weapon."""
-    spans = {r["round_num"]: (r["freeze_end_tick"], r["end_tick"]) for r in match.rounds.iter_rows(named=True)}
+    spans = {r["round_num"]: (r["freeze_end_tick"], stops[r["round_num"]]) for r in match.rounds.iter_rows(named=True)}
     ticks = {rn: list(range(a, b + 1, STEP)) for rn, (a, b) in spans.items()}
     df = _table(parser.parse_ticks(PROPS, ticks=sorted(t for ts in ticks.values() for t in ts)))
     # Whole numbers come as floats once somebody has left the match.
@@ -70,6 +82,7 @@ def _frames(parser, match: Match, index: dict[str, int]) -> dict[int, dict]:
     by_tick = df.sort("tick")
     all_ticks = by_tick["tick"]
     for rn, ts in ticks.items():
+        ts = [t for t in ts if t <= all_ticks[-1]]  # the file can stop right after the last round
         lo, hi = all_ticks.search_sorted(ts[0], "left"), all_ticks.search_sorted(ts[-1], "right")
         players = []
         for (pid,), g in by_tick[lo:hi].group_by("steamid", maintain_order=True):
@@ -98,11 +111,11 @@ def _frames(parser, match: Match, index: dict[str, int]) -> dict[int, dict]:
     return out
 
 
-def _utility(parser, match: Match, index: dict[str, int]) -> dict[int, dict]:
+def _utility(parser, match: Match, index: dict[str, int], stops: dict[int, int]) -> dict[int, dict]:
     """Per round: smokes and fires with start and end, flash and HE bursts, thrown grenades, shots."""
     starts = match.rounds["freeze_end_tick"].to_list()
-    ends = match.rounds["end_tick"].to_list()
     nums = match.rounds["round_num"].to_list()
+    ends = [stops[rn] for rn in nums]
     out = {rn: {"areas": [], "bursts": [], "throws": [], "shots": []} for rn in nums}
 
     def where(tick: int) -> tuple[int, float] | None:
@@ -193,7 +206,8 @@ def build(a: Analysis, parser) -> dict:
     m = a.match
     table = a.players().to_dicts()
     index = {p["player_id"]: i for i, p in enumerate(table)}
-    frames, utility = _frames(parser, m, index), _utility(parser, m, index)
+    stops = _stops(parser, m)
+    frames, utility = _frames(parser, m, index, stops), _utility(parser, m, index, stops)
     bought, money = buys(m), _money(m, index)
     for rn, f in frames.items():
         for p in f["players"]:
