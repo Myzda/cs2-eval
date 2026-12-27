@@ -39,7 +39,7 @@ cs2eval replay path/to/match.dem                            # its 2D replay as o
 streamlit run app/streamlit_app.py                          # the same report as a web app
 ```
 
-The trained model and one parsed match are in the repository, so nothing needs to be downloaded. A full demo takes about 30 seconds.
+The trained model and one parsed match are in the repository, so nothing needs to be downloaded. A full demo takes 20 to 40 seconds.
 
 The replay uses Valve's own radar images, downloaded once to your computer the first time. Without a connection, or with `CS2EVAL_DRAWN_MAPS=1`, it uses maps drawn from where players walked, as in the picture above. There is also a `Dockerfile` for running the site on a server, which has not been tested yet.
 

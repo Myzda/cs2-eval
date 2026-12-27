@@ -28,7 +28,7 @@ function send(f){
 async function wait(id,misses){
  let r;try{r=await(await fetch('/api/demos/'+id)).json()}catch{if(misses>5)return fail('Lost the connection to the server.');return setTimeout(wait,1500,id,misses+1)}
  if(r.status==='ready')location.href='/r/'+id+'/';else if(r.status==='failed')fail(r.error);
- else{$('state').textContent=r.ahead?`Waiting, ${r.ahead} ${r.ahead===1?'match':'matches'} ahead of you`:'Analyzing the match. This takes about 20 seconds.';setTimeout(wait,1000,id,0)}}
+ else{$('state').textContent=r.ahead?`Waiting, ${r.ahead} ${r.ahead===1?'match':'matches'} ahead of you`:'Analyzing the match. This takes about 40 seconds.';setTimeout(wait,1000,id,0)}}
 $('file').onchange=e=>{send(e.target.files[0]);e.target.value=''};
 const d=$('drop');for(const n of['dragover','dragenter'])d.addEventListener(n,e=>{e.preventDefault();d.classList.add('over')});
 for(const n of['dragleave','drop'])d.addEventListener(n,e=>{e.preventDefault();d.classList.remove('over')});d.addEventListener('drop',e=>send(e.dataTransfer.files[0]));
