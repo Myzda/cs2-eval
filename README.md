@@ -127,6 +127,7 @@ More detail:
 - [reports/example_match.md](reports/example_match.md): a full match, with the accounting check for every round
 - [reports/dataset.md](reports/dataset.md): what the data contains
 - [reports/ranking.md](reports/ranking.md): how a WPA ranking differs from kills per round
+- [EXPERIMENTS.md](EXPERIMENTS.md): every idea that was tried, with the result
 - [docs/writeup.md](docs/writeup.md): a short write-up of the project
 
 ## How it works
