@@ -217,3 +217,10 @@ def test_loadouts(replay):
         for seconds, state, *who in r["bomb"]:  # whoever carries the bomb has it in their loadout
             if state == "carried":
                 assert "C4" in [items for frame, items in gear[who[0]] if frame <= seconds * replay["fps"] + 2][-1]
+
+
+def test_live_demo_is_one_file():
+    import runpy
+    from pathlib import Path
+    page = runpy.run_path(str(Path(__file__).parents[1] / "scripts" / "make_demo.py"))["demo"]()
+    assert "/*REPLAY*/null" not in page and "Try it with your own demos" in page

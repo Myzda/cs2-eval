@@ -6,6 +6,8 @@ A chess engine gives every position a score, and a move is good or bad by how mu
 
 ![A round in the 2D replay: two kills turn the win chance around](reports/figures/replay.webp)
 
+**[Try it in your browser](https://myzda.github.io/cs2-eval/)** with a sample match, nothing to install.
+
 The model is trained on 4,243 professional CS2 maps and tested on 395 later ones.
 
 ## What you get

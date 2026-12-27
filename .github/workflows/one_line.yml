@@ -1,0 +1,48 @@
+# Runs the exact lines from the README on clean Windows, Mac and Linux machines. They download from
+# the public repository, so this does nothing while it is private.
+name: One-line install
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [install.ps1, install.sh, pyproject.toml, .github/workflows/one_line.yml]
+permissions:
+  contents: read
+jobs:
+  paste:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CS2EVAL_NO_START: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Paste the line (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $line = (Select-String -Path repo\README.md -Pattern '^powershell .*install\.ps1').Line
+          $line
+          cmd /c $line
+          if ($LASTEXITCODE) { exit 1 }
+          "EXE=$env:LOCALAPPDATA\cs2-eval\venv\Scripts\cs2eval.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Paste the line (Mac and Linux)
+        if: runner.os != 'Windows'
+        run: |
+          line=$(grep -m 1 '^curl .*install\.sh | sh$' repo/README.md)
+          echo "$line"
+          bash -o pipefail -c "$line"
+          echo "EXE=$HOME/.local/share/cs2-eval/venv/bin/cs2eval" >> "$GITHUB_ENV"
+      - name: Open the website
+        shell: bash
+        run: |
+          "$EXE" serve --no-browser &
+          for i in $(seq 40); do curl -fs http://127.0.0.1:8000/r/sample/data -o replay && break; sleep 1; done
+          test "$(wc -c < replay)" -gt 100000
+          curl -fs http://127.0.0.1:8000/r/sample/ | grep -q 'id="kit"'

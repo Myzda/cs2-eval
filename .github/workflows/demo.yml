@@ -1,0 +1,28 @@
+# Puts the live demo on https://myzda.github.io/cs2-eval/ whenever the page or the sample match changes.
+name: Live demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [src/cs2eval/web/viewer.html, src/cs2eval/assets/sample_replay.json.gz, scripts/make_demo.py, .github/workflows/demo.yml]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: demo
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/make_demo.py site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

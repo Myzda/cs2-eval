@@ -7,3 +7,4 @@ data/*
 !data/manifest_cs25k.csv
 *.dem
 reports/html/
+site/
