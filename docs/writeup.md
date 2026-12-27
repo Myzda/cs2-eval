@@ -44,7 +44,7 @@ Then the gains stopped. Bigger networks, longer training, each player's form in 
 
 ## What WPA says that kills do not
 
-Across 151 players with at least 75 test rounds, the WPA ranking and the kills-per-round ranking have a rank correlation of 0.71. Players who gain places under WPA tend to die less often and get kills at more decisive moments. The samples are only a few maps per player, so this compares two metrics; it does not rank players.
+Across 166 players with at least 75 rounds in the tournament test, the WPA ranking and the kills-per-round ranking have a rank correlation of 0.73. Players who gain places under WPA tend to die less often and get kills at more decisive moments. The samples are only a few maps per player, so this compares two metrics; it does not rank players.
 
 Single plays also get chess-style labels, from brilliant to blunder. The hard part is blame. The model cannot say what the best move was, so a death only counts as a mistake if no teammate was in place to trade it.
 

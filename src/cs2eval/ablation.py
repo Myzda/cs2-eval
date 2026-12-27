@@ -45,8 +45,12 @@ def main() -> None:
     folds = list(GroupKFold(4, shuffle=True, random_state=7).split(x, y, ids))
     everything = list(range(len(FEATURES)))
 
+    rng, matches = np.random.default_rng(7), np.unique(ids)
+    third = rng.choice(matches, len(matches) // 3, replace=False)  # all matches would take hours
+    few = np.isin(ids, third)
+
     def cv(keep) -> list[float]:
-        return [log_loss(y[va], fit_predict(x, y, tr, va, keep, info["params"], info["trees"]))
+        return [log_loss(y[va[few[va]]], fit_predict(x, y, tr[few[tr]], va[few[va]], keep, info["params"], info["trees"]))
                 for tr, va in folds]
 
     full = cv(everything)
@@ -56,7 +60,7 @@ def main() -> None:
         diff = np.array(cv([i for i in everything if FEATURES[i] not in cols])) - full
         rows.append((name, np.mean(full) + diff.mean(), diff))
         print(name, f"{diff.mean():+.4f}", flush=True)
-    curve, rng = [], np.random.default_rng(7)
+    curve = []
     for share in (0.125, 0.25, 0.5, 1.0):
         losses, sizes = [], []
         for tr, va in folds:
@@ -70,11 +74,12 @@ def main() -> None:
     out = ["# What helps the model", "",
            "All numbers are four-fold cross-validated log loss on training matches, grouped by match. "
            "The test set is not used here. This is LightGBM alone, without the networks.", "",
-           f"Full model: **{np.mean(full):.4f}**", "", "## Leaving feature groups out", "",
+           "## Leaving feature groups out", "",
+           f"Tested on a random third of the matches ({len(third)}). With every group: **{np.mean(full):.4f}**. "
            "A positive change means the model gets worse without the group.", "",
            "| Left out | Log loss | Change | Worse in |", "|---|---:|---:|---:|"]
     out += [f"| {n} | {l:.4f} | {d.mean():+.4f} | {(d > 0).sum()} of 4 folds |" for n, l, d in rows]
-    out += ["", "## Learning curve", "", "| Training matches | Log loss |", "|---:|---:|"]
+    out += ["", "## Learning curve", "", "With every group, tested on all training matches.", "", "| Training matches | Log loss |", "|---:|---:|"]
     out += [f"| {n} | {l:.4f} |" for n, l in curve]
     a.report.write_text("\n".join(out) + "\n")
 
