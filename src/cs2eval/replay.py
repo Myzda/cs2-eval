@@ -14,12 +14,13 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from .context import ROUND_TYPES, buys, with_looks
-from .demo import FEWEST, TICK_RATE, parse_dem
+from .context import PISTOLS, ROUND_TYPES, buys, with_looks
+from .demo import FEWEST, PRIMARY_CLASS, TICK_RATE, parse_dem
 from .mapdraw import map_for
 from .model import WinProbModel
 from .report import REASONS, describe, final_score, left_out, weapon_name
 from .plays import LABELS
+from .reach import reach_for
 from .tables import Match
 from .valvemaps import improve
 from .wpa import Analysis, analyze
@@ -29,7 +30,10 @@ FPS = TICK_RATE // STEP
 CURVE_EVERY = 0.5     # seconds
 WEB = Path(__file__).parent / "web"
 PROPS = ["X", "Y", "Z", "yaw", "health", "armor_value", "is_alive", "team_num", "active_weapon_name",
-         "flash_duration"]
+         "flash_duration", "inventory", "has_helmet", "has_defuser"]
+# What a player carries besides guns, in the order it is shown. Knives are left out.
+ITEMS = {"Zeus x27": "Zeus", "Smoke Grenade": "Smoke", "Flashbang": "Flashbang", "High Explosive Grenade": "HE grenade",
+         "Molotov": "Molotov", "Incendiary Grenade": "Incendiary", "Decoy Grenade": "Decoy", "C4 Explosive": "C4"}
 AFTER = 5  # seconds shown after a round is decided
 # event, its end event, seconds it lasts if the end is missing
 AREAS = {"smoke": ("smokegrenade_detonate", "smokegrenade_expired", 22.0),
@@ -55,6 +59,15 @@ def _changes(values: list) -> list:
     return out
 
 
+def _gear(items, helmet, kit) -> str:
+    """The rifle or SMG first, then the pistol, then the rest: "AK-47|Glock-18|Smoke|Helmet"."""
+    items = list(items) if isinstance(items, (list, tuple, np.ndarray)) else []
+    out = [w for w in items if w in PRIMARY_CLASS] + [w for w in items if w in PISTOLS]
+    out += [ITEMS[w] for w in sorted((w for w in items if w in ITEMS), key=list(ITEMS).index)]
+    # Not everybody who has left has a value here, so compare with True.
+    return "|".join(out + ["Helmet"] * (helmet is True or helmet == 1) + ["Defuse kit"] * (kit is True or kit == 1))
+
+
 def _table(df) -> pl.DataFrame:
     return pl.from_pandas(df) if hasattr(df, "to_dict") and len(df) else pl.DataFrame()
 
@@ -74,7 +87,11 @@ def _frames(parser, match: Match, index: dict[str, int], stops: dict[int, int]) 
     """Per round: number of frames, and per player position, view, health, armor and weapon."""
     spans = {r["round_num"]: (r["freeze_end_tick"], stops[r["round_num"]]) for r in match.rounds.iter_rows(named=True)}
     ticks = {rn: list(range(a, b + 1, STEP)) for rn, (a, b) in spans.items()}
-    df = _table(parser.parse_ticks(PROPS, ticks=sorted(t for ts in ticks.values() for t in ts)))
+    df = parser.parse_ticks(PROPS, ticks=sorted(t for ts in ticks.values() for t in ts))
+    if "inventory" in df:
+        df["gear"] = [_gear(*x) for x in zip(df["inventory"], df["has_helmet"], df["has_defuser"])]
+        df = df.drop(columns=["inventory", "has_helmet", "has_defuser"])
+    df = _table(df)
     # Whole numbers come as floats once somebody has left the match.
     df = df.with_columns(pl.col("steamid").cast(pl.String), pl.col("team_num", "health", "armor_value").cast(pl.Int64)).filter(
         pl.col("team_num").is_in([2, 3]))
@@ -105,24 +122,69 @@ def _frames(parser, match: Match, index: dict[str, int], stops: dict[int, int]) 
                 "pos": _pack(np.stack([g["X"].to_numpy(), g["Y"].to_numpy(), g["Z"].to_numpy(), yaw])),
                 "hp": _changes(g["health"].to_list()), "armor": _changes(g["armor_value"].to_list()),
                 "weapon": _changes([w or "" for w in g["active_weapon_name"].to_list()]),
+                "gear": [[i, g.split("|") if g else []] for i, g in _changes(g["gear"].to_list())] if "gear" in g else [],
                 "blind": [[i, round(float(flash[i]), 1)] for i in hits]})
         players.sort(key=lambda p: (p["side"], p["i"]))
         out[rn] = {"frames": len(ts), "players": players}
     return out
 
 
+def _shots(parser, match: Match, index: dict[str, int], stops: dict[int, int]) -> dict[int, list]:
+    """Per round: [[seconds, player, x, y], ...], with the place where the bullet ended. That is the
+    player it hit, or else the wall or ground in its way."""
+    out: dict[int, list] = {rn: [] for rn in stops}
+    ev = {n: _table(df) for n, df in parser.parse_events(["weapon_fire", "fire_bullets", "player_hurt"])}
+    fired = ev.get("weapon_fire", pl.DataFrame())
+    if not fired.height:
+        return out
+    fired = fired.filter(~pl.col("weapon").str.contains("|".join(SILENT))).select("tick", pid=pl.col("user_steamid").cast(pl.String))
+    spans = match.rounds.select("round_num", t0="freeze_end_tick").with_columns(
+        stop=pl.col("round_num").replace_strict(stops, return_dtype=pl.Int64)).sort("t0")
+    fired = fired.with_columns(pl.col("tick").cast(pl.Int64)).unique(["tick", "pid"], maintain_order=True).sort("tick").join_asof(
+        spans.with_columns(pl.col("t0").cast(pl.Int64)), left_on="tick", right_on="t0", strategy="backward", coalesce=False).filter(
+        pl.col("tick") <= pl.col("stop"), pl.col("pid").is_in(list(index)))
+    if not fired.height:
+        return out
+    where = _table(parser.parse_ticks(["X", "Y", "Z", "pitch", "yaw"], ticks=fired["tick"].unique().sort().to_list())).select(
+        pl.col("tick").cast(pl.Int64), pl.col("steamid").cast(pl.String).alias("pid"), "X", "Y", pl.col("Z") + 60, "pitch", "yaw")
+    fired = fired.join(where, on=["tick", "pid"], how="left")
+    exact = ev.get("fire_bullets", pl.DataFrame())
+    if exact.height:  # with recoil and spread; without it the way the player looks has to do
+        exact = exact.select(pl.col("tick").cast(pl.Int64), pl.col("user_steamid").cast(pl.String).alias("pid"), ox="origin_x",
+                             oy="origin_y", oz="origin_z", op="angles_x", oa="angles_y").unique(["tick", "pid"])
+        fired = fired.join(exact, on=["tick", "pid"], how="left").with_columns(
+            X=pl.coalesce("ox", "X"), Y=pl.coalesce("oy", "Y"), Z=pl.coalesce("oz", "Z"), pitch=pl.coalesce("op", "pitch"), yaw=pl.coalesce("oa", "yaw"))
+    fired = fired.drop_nulls(["X", "Y", "Z", "pitch", "yaw"]).sort("tick")
+    far = reach_for(match).far(fired.select("X", "Y", "Z").to_numpy(), fired["pitch"].to_numpy(), fired["yaw"].to_numpy())
+    a = np.radians(fired["yaw"].to_numpy())
+    fired = fired.with_columns(ex=pl.col("X") + pl.Series(np.cos(a) * far), ey=pl.col("Y") + pl.Series(np.sin(a) * far))
+    hurt = ev.get("player_hurt", pl.DataFrame())
+    if hurt.height:
+        # If one bullet goes through several players it ended at the last one.
+        hurt = hurt.filter(~pl.col("weapon").str.contains("|".join((*SILENT, "inferno")))).select(
+            pl.col("tick").cast(pl.Int64), pid=pl.col("attacker_steamid").cast(pl.String), victim=pl.col("user_steamid").cast(pl.String))
+        hurt = hurt.join(where.select("tick", victim="pid", vx="X", vy="Y"), on=["tick", "victim"]).join(
+            fired.select("tick", "pid", "X", "Y"), on=["tick", "pid"]).with_columns(
+            d=(pl.col("vx") - pl.col("X")) ** 2 + (pl.col("vy") - pl.col("Y")) ** 2).sort("d").unique(["tick", "pid"], keep="last")
+        fired = fired.join(hurt.select("tick", "pid", "vx", "vy"), on=["tick", "pid"], how="left").with_columns(
+            ex=pl.coalesce("vx", "ex"), ey=pl.coalesce("vy", "ey"))
+    for rn, tick, t0, pid, x, y in fired.sort("tick").select("round_num", "tick", "t0", "pid", "ex", "ey").iter_rows():
+        out[rn].append([round((tick - t0) / TICK_RATE, 2), index[pid], round(x), round(y)])
+    return out
+
+
 def _utility(parser, match: Match, index: dict[str, int], stops: dict[int, int]) -> dict[int, dict]:
-    """Per round: smokes and fires with start and end, flash and HE bursts, thrown grenades, shots."""
+    """Per round: smokes and fires with start and end, flash and HE bursts, thrown grenades."""
     starts = match.rounds["freeze_end_tick"].to_list()
     nums = match.rounds["round_num"].to_list()
     ends = [stops[rn] for rn in nums]
-    out = {rn: {"areas": [], "bursts": [], "throws": [], "shots": []} for rn in nums}
+    out = {rn: {"areas": [], "bursts": [], "throws": []} for rn in nums}
 
     def where(tick: int) -> tuple[int, float] | None:
         i = bisect_right(starts, tick) - 1
         return (nums[i], round((tick - starts[i]) / TICK_RATE, 2)) if i >= 0 and tick <= ends[i] else None
 
-    names = [n for a, b, _ in AREAS.values() for n in (a, b)] + [*BURSTS.values(), "weapon_fire"]
+    names = [n for a, b, _ in AREAS.values() for n in (a, b)] + [*BURSTS.values()]
     ev = {n: df.to_dict("records") for n, df in parser.parse_events(names)}
     for kind, (begin, finish, lasts) in AREAS.items():
         for e in ev.get(begin, []):
@@ -137,11 +199,6 @@ def _utility(parser, match: Match, index: dict[str, int], stops: dict[int, int])
             at = where(e["tick"])
             if at:
                 out[at[0]]["bursts"].append([kind, at[1], round(e["x"]), round(e["y"]), round(e["z"])])
-    for e in ev.get("weapon_fire", []):
-        at = where(e["tick"])
-        who = index.get(str(e.get("user_steamid")))
-        if at and who is not None and not any(s in str(e["weapon"]) for s in SILENT):
-            out[at[0]]["shots"].append([at[1], who])
 
     g = _table(parser.parse_grenades())
     if g.height:
@@ -208,6 +265,7 @@ def build(a: Analysis, parser) -> dict:
     index = {p["player_id"]: i for i, p in enumerate(table)}
     stops = _stops(parser, m)
     frames, utility = _frames(parser, m, index, stops), _utility(parser, m, index, stops)
+    shots = _shots(parser, m, index, stops)
     bought, money = buys(m), _money(m, index)
     for rn, f in frames.items():
         for p in f["players"]:
@@ -234,7 +292,7 @@ def build(a: Analysis, parser) -> dict:
                       for t, w, mw in curve.select("seconds", "wp", "map_wp").iter_rows()],
             "buy": {s: [ROUND_TYPES[k], gear, cash] for s, (k, gear, cash) in bought[rn].items()},
             "unattributed": round(won[rn]["unattributed"], 3),
-            "plays": plays.get(rn, []), "events": events, "bomb": _bomb(m, r, index), **frames[rn], **utility[rn]})
+            "plays": plays.get(rn, []), "events": events, "bomb": _bomb(m, r, index), "shots": shots[rn], **frames[rn], **utility[rn]})
     grid = {(x["player_id"], x["round_num"]): x["wpa"] for x in a.player_rounds().iter_rows(named=True)}
     t0, s0, t1, s1 = final_score(a)
     return {

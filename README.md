@@ -210,6 +210,7 @@ python -m cs2eval.dataset          # writes data/states.parquet and reports/data
 python -m cs2eval.groups           # writes reports/features.md: which groups of features help
 python -m cs2eval.train            # writes both models, reports/model.md and reports/match_model.md; 2 to 3 hours on 4 cores
 python -m cs2eval.mapdraw          # draws the fallback maps
+python -m cs2eval.reach            # learns where bullets can fly, for the lines of fire
 python -m cs2eval.ranking          # writes reports/ranking.md
 python -m cs2eval.ablation         # writes reports/ablation.md
 cs2eval analyze samples/falcons-vs-g2-inferno-cologne-2026 --markdown reports/example_match.md

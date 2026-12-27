@@ -153,3 +153,67 @@ def test_a_player_who_leaves_does_not_break_the_replay():
     left = next(p for p in got["players"] if p["i"] == 2)
     assert left["n"] < got["frames"] and left["hp"] == [[0, 100]] and len(got["players"]) == 3
     json.dumps(got, allow_nan=False)
+
+
+def _kill(a, b, weapon="ak47"):
+    return dict(zip(["attacker_x", "attacker_y", "attacker_z", "victim_x", "victim_y", "victim_z"], (*a, *b))) | {"weapon": weapon}
+
+
+def test_bullets_stop_at_walls_and_at_the_ground(tmp_path, monkeypatch):
+    from cs2eval import reach
+    # Two rooms with a wall between them, and a window that people shoot through.
+    spots = [(x, y, 0.0) for y in range(0, 400, 8) for x in [*range(0, 400, 8), *range(500, 900, 8)]] * 3
+    players = pl.DataFrame({"alive": True, "x": [float(a[0]) for a in spots], "y": [float(a[1]) for a in spots], "z": [a[2] for a in spots]})
+    kills = pl.DataFrame([_kill((40., 200., 0.), (850., 200., 0.))] * 4 + [_kill((40., 50., 0.), (850., 50., 0.), "hegrenade")] * 9)
+    assert len(reach.lines(kills)) == 4
+    made = reach.Reach.make("de_test", reach.visits(players), reach.lines(kills))
+    (tmp_path / "maps").mkdir()
+    made.save(tmp_path / "maps" / "de_test.npz")
+    monkeypatch.setattr(reach, "ASSETS", tmp_path)
+    start = np.array([[40., 50., 60.], [40., 200., 60.], [40., 50., 60.]])
+    wall, window, ground = reach.Reach.load("de_test").far(start, np.array([0, 0, 45.]), np.zeros(3))
+    assert wall == pytest.approx(360, abs=20) and window > 800 and ground == pytest.approx(60, abs=20)
+    assert reach.Reach.load("de_neverseen") is None
+
+
+@pytest.mark.parametrize("exact", [True, False])
+def test_shots_end_at_the_player_they_hit(exact):
+    import pandas as pd
+
+    from cs2eval.replay import _shots
+    from cs2eval.tables import Match
+
+    fire = pd.DataFrame({"tick": [128, 192], "user_steamid": ["1", "1"], "weapon": ["weapon_ak47"] * 2})
+    bullets = pd.DataFrame({"tick": [128, 192], "user_steamid": ["1", "1"], "origin_x": [40.] * 2, "origin_y": [50.] * 2,
+                            "origin_z": [60.] * 2, "angles_x": [0.] * 2, "angles_y": [0.] * 2})
+    hurt = pd.DataFrame({"tick": [192], "attacker_steamid": ["1"], "user_steamid": ["2"], "weapon": ["ak47"]})
+
+    class Parser:
+        def parse_events(self, names):
+            return [("weapon_fire", fire), ("player_hurt", hurt)] + ([("fire_bullets", bullets)] if exact else [])
+
+        def parse_ticks(self, props, ticks):
+            return pd.DataFrame([{"tick": t, "steamid": p, "X": x, "Y": 50., "Z": 0., "pitch": 0., "yaw": 0.}
+                                 for t in ticks for p, x in ((1, 40.), (2, 300.))])
+
+    n = 60 * 50
+    walked = pl.DataFrame({"alive": [True] * n, "x": [float(i % 60 * 8) for i in range(n)], "y": [float(i // 60 * 8) for i in range(n)], "z": [0.] * n})
+    m = Match({"map_name": "de_neverseen"}, pl.DataFrame({"round_num": [1], "freeze_end_tick": [64], "end_tick": [300]}),
+              pl.DataFrame([_kill((0., 0., 0.), (9., 9., 0.))]), None, None, walked)
+    miss, hit = _shots(Parser(), m, {"1": 0, "2": 1}, {1: 400})[1]
+    assert miss[:2] == [1.0, 0] and miss[2] == pytest.approx(480, abs=40) and miss[3] == 50
+    assert hit == [2.0, 0, 300, 50]
+
+
+def test_loadouts(replay):
+    from cs2eval.replay import _gear
+    assert _gear(["Karambit", "Flashbang", "Glock-18", "C4 Explosive", "Smoke Grenade", "AK-47", "Flashbang"], True, False) == \
+        "AK-47|Glock-18|Smoke|Flashbang|Flashbang|C4|Helmet"
+    assert _gear(float("nan"), float("nan"), None) == ""
+    for r in replay["rounds"]:
+        assert all(len(s) == 4 for s in r["shots"])
+        assert all(p["gear"][0][0] == 0 and p["gear"][0][1] for p in r["players"])
+        gear = {p["i"]: p["gear"] for p in r["players"]}
+        for seconds, state, *who in r["bomb"]:  # whoever carries the bomb has it in their loadout
+            if state == "carried":
+                assert "C4" in [items for frame, items in gear[who[0]] if frame <= seconds * replay["fps"] + 2][-1]

@@ -70,4 +70,5 @@ One line of reasoning each.
 - **The app reads the trees itself** (`trees.py`), because LightGBM needs extra software on a Mac. The answers are the same to 15 digits.
 - **The HTML report embeds plotly.js** (about 5 MB) so it opens offline.
 - **The replay prefers Valve's own radar images** and falls back to maps drawn from player movement. Valve's images are downloaded to the user's cache from a pinned, checksummed package and are never in this repository. `CS2EVAL_DRAWN_MAPS=1` turns them off.
+- **Lines of fire end where the bullet did, as far as that is known.** Demos give each bullet's start and direction, with recoil, and say who was hit, so a hit ends at that player. For a miss, a small grid for each map (`reach.py`) says where bullets can fly: where players walked, and where several real kills were shot through. On matches the grids have not seen, 1 to 3% of real kills would have been cut short. Ends of misses are estimates.
 - **The sample in `samples/` is one parsed test-set match**, so the README steps and tests work without downloading data.
