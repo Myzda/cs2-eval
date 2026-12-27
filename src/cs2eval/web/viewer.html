@@ -83,13 +83,15 @@ const tags=(r,s)=>{const w=el('span','tags');w.append(...(r.plays||[]).filter(p=
 // Which label wins when one moment has several, the biggest first. The timeline shows the first four.
 const RANK=['brilliant','blunder','great','mistake','miss','inaccuracy','good'],BIG=4,rank=l=>RANK.indexOf(l);
 const pop=a=>{if(calm.matches||a>=.4)return 1;const x=a/.4-1;return 1+3.1*x*x*x+2.1*x*x};
+// 0 while a label is shown large, 1 once it has shrunk to the edge of the player, out of the way.
+const settle=a=>{if(calm.matches)return 1;const x=Math.max(0,Math.min(1,(a-.8)/.45));return x*x*(3-2*x)};
 const born=new Map();let popping=0;
 // Labels pop up on the clock on the wall, so they also do so when you jump to a moment while paused.
-function age(key){const now=performance.now();if(!born.has(key))born.set(key,now);const a=(now-born.get(key))/1000;if(a<.95&&!calm.matches&&!popping)popping=requestAnimationFrame(()=>{popping=0;if(!playing||t>=R.seconds){drawMap();drawLine()}});return a}
+function age(key){const now=performance.now();if(!born.has(key))born.set(key,now);const a=(now-born.get(key))/1000;if(a<1.6&&!calm.matches&&!popping)popping=requestAnimationFrame(()=>{popping=0;if(!playing||held||t>=R.seconds){drawMap();drawLine()}});return a}
 function badge(g,l,x,y,r,k=1,turn=0){if(k<=0)return;g.save();g.translate(x,y);g.scale(k,k);g.rotate(turn);disc(g,0,1.5,r+1.5,'rgba(0,0,0,.45)');disc(g,0,0,r+1.5,'#14161a');disc(g,0,0,r,MARK[l]);
  g.font=`800 ${r*1.22}px system-ui,sans-serif`;g.textAlign='center';g.fillStyle='#14161a';const m=g.measureText(D.labels[l][0]);g.fillText(D.labels[l][0],0,(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);g.restore()}
 const COL={T:'#f58548',CT:'#5a9ff0'},TICK=1/64,BOMB=40;
-let D,R,ri=0,t=0,playing=false,speed=1,names=true,floors=[],view=null,last=0,hold=0,cards={},shown=-1;
+let D,R,ri=0,t=0,playing=false,speed=1,names=true,floors=[],view=null,last=0,hold=0,cards={},shown=-1,held=false;
 const clock=s=>{s=Math.max(0,s);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
 const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
 async function load(){
@@ -146,14 +148,17 @@ function drawMap(){
   const[X,Y]=pt(A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q,A[2]);disc(g,X,Y,3.5,{smoke:'#d5dade',flash:'#fff',he:'#ffc454',fire:'#ff6a3c',decoy:'#8f959c'}[kind])}
  const by={};for(const p of R.players)by[p.i]=p;
  for(const[s,who]of R.shots){if(s>t)break;const p=by[who];if(t-s<.11&&p){const[x,y,z,yaw]=at(p,s),a=yaw*Math.PI/180,[X,Y]=pt(x,y,z);g.beginPath();g.moveTo(X,Y);g.lineTo(X+Math.cos(a)*620*k,Y-Math.sin(a)*620*k);g.strokeStyle='rgba(255,236,170,.8)';g.lineWidth=1.3;g.stroke()}}
- for(const p of R.players)if(!alive(p,t)){const[x,y,z]=at(p,1e9),[X,Y]=pt(x,y,z),r=pr*.5;g.strokeStyle=COL[p.side];g.globalAlpha=.55;g.lineWidth=2;g.beginPath();g.moveTo(X-r,Y-r);g.lineTo(X+r,Y+r);g.moveTo(X+r,Y-r);g.lineTo(X-r,Y+r);g.stroke();g.globalAlpha=1}
+ // A death: the dot flares up white, collapses into the cross and the name fades out.
+ for(const p of R.players)if(!alive(p,t)){const[x,y,z]=at(p,1e9),[X,Y]=pt(x,y,z),r=pr*.5,q=calm.matches?1:Math.min(1,(t-p.n/D.fps)/(.75*Math.max(1,speed))),out=1-(1-q)**3;
+  g.save();g.translate(X,Y);g.scale(.4+.6*out,.4+.6*out);g.strokeStyle=COL[p.side];g.globalAlpha=.55*out;g.lineWidth=2;g.beginPath();g.moveTo(-r,-r);g.lineTo(r,r);g.moveTo(r,-r);g.lineTo(-r,r);g.stroke();g.restore();
+  if(q<1){g.globalAlpha=1-q;disc(g,X,Y,pr*(1-out),COL[p.side]);g.globalAlpha=Math.max(0,1-q*3.5);disc(g,X,Y,pr*(1+q),'#fff');g.globalAlpha=(1-q)*.9;ring(g,X,Y,pr*(1+1.5*out),COL[p.side],2.5*(1-q)+.5);g.globalAlpha=(1-q)**1.5;text(g,D.players[p.i].name,X,Y-pr-5-5*out,'#f1f3f4',11,600);g.globalAlpha=1}}
  const b=bombAt(t);if(b&&b[1]!=='carried'){const[X,Y]=pt(b[2],b[3],b[4]),on=b[1]==='planted';if(on)ring(g,X,Y,10+8*((t*1.4)%1),`rgba(255,72,72,${1-(t*1.4)%1})`,2);
   g.fillStyle=on?'#ff4848':'#ffc454';g.fillRect(X-6,Y-4,12,8);g.strokeStyle='#111';g.lineWidth=1;g.strokeRect(X-6,Y-4,12,8);if(on)text(g,Math.max(0,BOMB-(t-b[0])).toFixed(0)+' s',X,Y+18,'#ff8d8d',12,700)}
  const df=defuser(t),stay=2.2*Math.max(1,speed),plays=[];
- for(const[n,[s,i,l]]of(R.plays||[]).entries()){const p=by[i],q=(t-s)/stay;if(!p||q<0||q>1){born.delete('m'+n);continue}const[x,y,z]=at(p,alive(p,t)?t:1e9),[X,Y]=pt(x,y,z);plays.push({l,X,Y,up:alive(p,t),age:age('m'+n),fade:Math.min(1,(1-q)*4)})}
+ for(const[n,[s,i,l]]of(R.plays||[]).entries()){const p=by[i],q=(t-s)/stay;if(!p||q<0||q>1){born.delete('m'+n);continue}const[x,y,z]=at(p,alive(p,t)?t:1e9),[X,Y]=pt(x,y,z);plays.push({l,X,Y,age:age('m'+n),fade:Math.min(1,(1-q)*4)})}
  plays.sort((a,b)=>rank(a.l)-rank(b.l));
  // A glow under the player, and a wave for the big ones.
- for(const{l,X,Y,age:a,fade}of plays){const big=rank(l)<BIG,G=pr*(big?3:2.2)*pop(a);g.globalAlpha=fade*(big?.5:.3);const c=g.createRadialGradient(X,Y,0,X,Y,Math.max(G,1));c.addColorStop(0,MARK[l]);c.addColorStop(.55,MARK[l]);c.addColorStop(1,MARK[l]+'00');disc(g,X,Y,G,c);g.globalAlpha=1;
+ for(const{l,X,Y,age:a,fade}of plays){const big=rank(l)<BIG,G=pr*(big?3:2.2)*pop(a);g.globalAlpha=fade*(big?.5:.3)*(1-.65*settle(a));const c=g.createRadialGradient(X,Y,0,X,Y,Math.max(G,1));c.addColorStop(0,MARK[l]);c.addColorStop(.55,MARK[l]);c.addColorStop(1,MARK[l]+'00');disc(g,X,Y,G,c);g.globalAlpha=1;
   if(big&&!calm.matches)for(const d of l==='brilliant'?[0,.2]:[0]){const q=(a-d)/.7;if(q>0&&q<1){g.globalAlpha=(1-q)*fade;ring(g,X,Y,pr+(1-(1-q)**3)*58,MARK[l],3.5*(1-q)+.5);g.globalAlpha=1}}}
  for(const p of R.players)if(alive(p,t)){const f=t*D.fps,[x,y,z,yaw]=at(p,t),a=-yaw*Math.PI/180,[X,Y]=pt(x,y,z),hp=step(p.hp,f);
   g.beginPath();g.moveTo(X+Math.cos(a)*pr*1.85,Y+Math.sin(a)*pr*1.85);g.lineTo(X+Math.cos(a+.75)*pr*1.05,Y+Math.sin(a+.75)*pr*1.05);g.lineTo(X+Math.cos(a-.75)*pr*1.05,Y+Math.sin(a-.75)*pr*1.05);g.fillStyle=COL[p.side];g.fill();
@@ -164,8 +169,9 @@ function drawMap(){
   if(df&&df.who===p.i){ring(g,X,Y,pr+5,'#fff',2.5,t*5,t*5+4);text(g,'defusing',X,Y+pr+24,'#fff',11,700)}
   text(g,D.players[p.i].name,X,Y-pr-5,'#f1f3f4',11,600)}
  // The bigger label is drawn last, on top, and labels too close together move apart.
- const put=[];for(const a of plays){let X=a.X,Y=a.Y-pr-(a.up?22:12)-(rank(a.l)<BIG?14:11);for(const b of put)if(Math.hypot(X-b[0],Y-b[1])<27)X=b[0]+(X<b[0]?-27:27);put.push([X,Y]);a.at=[X,Y]}
- for(const a of plays.reverse()){g.globalAlpha=a.fade;const shake=a.l==='blunder'&&!calm.matches&&a.age<.75?Math.sin(a.age*38)*.28*(1-a.age/.75):0;badge(g,a.l,...a.at,rank(a.l)<BIG?14:11,pop(a.age),shake);g.globalAlpha=1}
+ const put=[];for(const a of plays){const q=settle(a.age),mix=(u,v)=>u+(v-u)*q,big=rank(a.l)<BIG;a.r=mix(big?14:11,big?8:7);
+  let X=mix(a.X,a.X-pr*.8-3),Y=mix(a.Y-pr-22-(big?14:11),a.Y+pr*.8+3);for(const b of put){const d=a.r+b[2]+3;if(Math.hypot(X-b[0],Y-b[1])<d)X=b[0]+(X<b[0]?-d:d)}put.push([X,Y,a.r]);a.at=[X,Y]}
+ for(const a of plays.reverse()){g.globalAlpha=a.fade;const shake=a.l==='blunder'&&!calm.matches&&a.age<.75?Math.sin(a.age*38)*.28*(1-a.age/.75):0;badge(g,a.l,...a.at,a.r,pop(a.age),shake);g.globalAlpha=1}
 }
 // One label for each moment: the biggest. They sit above the line, side by side where it gets crowded.
 let marks=[];
@@ -208,7 +214,8 @@ function round(i,s=0){
  [...$('rounds').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===ri));$('line').setAttribute('aria-valuemax',R.seconds);
  history.replaceState(null,'','#r'+R.n);seek(s)}
 function play(on){playing=on;$('play').textContent=on?'Pause':'Play';if(on){if(t>=R.seconds&&ri===D.rounds.length-1)seek(0);last=performance.now();requestAnimationFrame(tick)}}
-function tick(now){if(!playing)return;const dt=Math.min(.1,(now-last)/1000);last=now;
+function tick(now){if(!playing)return;const dt=held?0:Math.min(.1,(now-last)/1000);last=now;
+ if(held)return requestAnimationFrame(tick);
  if(t>=R.seconds){hold+=dt;if(hold>1.8){if(ri<D.rounds.length-1)round(ri+1);else return play(false)}}else{t=Math.min(R.seconds,t+dt*speed);paint()}requestAnimationFrame(tick)}
 const jump=d=>{const e=d>0?R.events.find(e=>e.t>t+.05):R.events.filter(e=>e.t<t-.05).pop();seek(e?e.t:d>0?R.seconds:0)};
 async function start(){
@@ -224,7 +231,8 @@ async function start(){
  $('msg').hidden=true;$('app').hidden=false;
  $('play').onclick=()=>play(!playing);$('prev').onclick=()=>jump(-1);$('next').onclick=()=>jump(1);$('names').onclick=()=>{names=!names;$('names').setAttribute('aria-pressed',names);paint()};
  const L=$('line'),drag=e=>{const r=L.getBoundingClientRect();seek((e.clientX-r.left)/r.width*R.seconds)};
- L.onpointerdown=e=>{L.setPointerCapture(e.pointerId);drag(e);L.onpointermove=drag};L.onpointerup=L.onpointercancel=()=>L.onpointermove=null;
+ // The match waits for as long as the button is held down, also when the pointer stands still.
+ L.onpointerdown=e=>{if(e.button)return;L.setPointerCapture(e.pointerId);held=true;drag(e);L.onpointermove=drag};L.onpointerup=L.onpointercancel=L.onlostpointercapture=()=>{held=false;L.onpointermove=null};
  addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.code==='Space'&&e.target.tagName!=='BUTTON'){e.preventDefault();play(!playing)}
   else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const d=e.key==='ArrowRight'?1:-1;e.shiftKey?jump(d):seek(t+d*5)}});
  const near=e=>{const r=L.getBoundingClientRect(),m=marks.find(m=>Math.hypot(e.clientX-r.left-m.x,e.clientY-r.top-m.y)<m.r+4),T=$('tip');if(!m){T.hidden=true;return}T.textContent=`${D.labels[m.l][1]}: ${D.players[m.i]?D.players[m.i].name:''}`;T.style.background=MARK[m.l];T.hidden=false;const W=T.offsetWidth;T.style.left=Math.min(r.left+m.x+16,innerWidth-W-6)+'px';T.style.top=r.top+m.y+'px'};
