@@ -4,20 +4,59 @@ Rates Counter-Strike 2 play after a match, the way a chess engine rates position
 
 A chess engine gives every position a score, and a move is good or bad by how much it changes that score. cs2-eval does the same for rounds: a model estimates the chance that the T side wins from the current state, and every kill, damage event, plant and defuse is scored by how much it moved that chance. This is called win probability added (WPA).
 
-![The 2D replay, with the two win-chance bars](reports/figures/replay.png)
+![A round in the 2D replay: two kills turn the win chance around](reports/figures/replay.webp)
 
 The model is trained on 4,243 professional CS2 maps and tested on 395 later ones.
 
 ## What you get
 
-**A 2D replay in the browser.** Drop in a demo and watch the match from above, with:
+Drop in a demo and watch the match from above, in your browser. Nothing is uploaded: everything runs on your own computer.
 
-- two bars: the chance of winning the round, and the chance of winning the map; hover over a side to see how many points it is ahead
-- players, view directions, shots, smokes, fires, HE explosions and flashes, with a line to everyone who got blinded
-- each team's round type (pistol, eco, force, half buy, full buy) and money
-- a label on the plays that mattered, from brilliant (!!) to blunder (??)
+<table>
+<tr>
+<td width="50%" valign="top"><img src="reports/figures/labels.webp" alt="A brilliant kill and a blunder get their labels on the map"><br><b>Every play that mattered gets a label</b>, from brilliant (!!) to blunder (??), as in chess.</td>
+<td width="50%" valign="top"><img src="reports/figures/loadout.webp" alt="A card with a player's health, guns and grenades"><br><b>Hover over a player</b> to see their health, armor, money, guns and grenades at that moment.</td>
+</tr>
+<tr>
+<td valign="top"><img src="reports/figures/utility.webp" alt="A flashbang blinds two players"><br><b>Shots and grenades</b>: smokes, fires, HE grenades and flashes, who was blinded and for how long.</td>
+<td valign="top"><img src="reports/figures/round_end.webp" alt="The banner after a defused bomb"><br><b>Every round ends with a summary</b>: the score, the chance to win the map and the best player.</td>
+</tr>
+</table>
 
-**An HTML report**, with an eval graph for each round, each player's WPA, how often they earned each label, and the 10 biggest swings.
+**The timeline** shows the win chance for the whole round, with the biggest plays marked. Drag it to any moment.
+
+![Pointing at the labels on the timeline, then dragging it](reports/figures/timeline.webp)
+
+<details>
+<summary><b>All features</b></summary>
+
+**Win chances**
+- Two bars: the chance to win the round and the chance to win the map. Hover over a side to see how many points it is ahead.
+- How much every kill, plant and defuse changed the round
+- Seven labels: brilliant, great, good, inaccuracy, mistake, blunder and missed trade
+- The biggest swings of the match; click one to watch it
+- Each player's total over the match
+
+**The map**
+- Players with their view direction, health and name
+- Lines of fire that end at the player or wall they hit (where a miss ends is an estimate)
+- Smokes, fires, HE grenades and flashes, with the paths they were thrown along
+- The bomb: carried, dropped, planted with its countdown, defused or exploded
+- Both floors of maps like Nuke, and place names you can turn off
+
+**The teams**
+- Round type (pistol, eco, force, half buy, full buy) and money
+- Everybody's health, weapon and full loadout
+
+**Around it**
+- Works with professional, Premier and Competitive demos. Matchmaking has its own correction, because leads are lost more often there.
+- Speeds from 0.5× to 4×, and jumps from event to event
+- Save a match as one file that opens in any browser, to send to a friend
+- Works on phones, and without animations for people who turned them off
+
+</details>
+
+**There is also a report** as one HTML file (`cs2eval analyze`), with an eval graph for each round, each player's WPA, how often they earned each label, and the 10 biggest swings.
 
 ![Eval graph of one round](reports/figures/eval_graph.png)
 
@@ -215,6 +254,7 @@ python -m cs2eval.ranking          # writes reports/ranking.md
 python -m cs2eval.ablation         # writes reports/ablation.md
 cs2eval analyze samples/falcons-vs-g2-inferno-cologne-2026 --markdown reports/example_match.md
 python scripts/make_figures.py
+node scripts/make_clips.js /tmp/frames && python scripts/pack_clips.py /tmp/frames   # the moving pictures above, see the script
 python scripts/test_matchmaking.py    # 41 GB, about an hour; demos are deleted once used
 python scripts/report_matchmaking.py  # writes reports/matchmaking.md
 ```
