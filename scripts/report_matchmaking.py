@@ -86,6 +86,8 @@ def main() -> None:
                f"{m}: {sum(i['mode'] == m for i in ok)}" for m in sorted({i["mode"] for i in ok})),
            f"- Rounds: {mm.unique(['match_id', 'round_num']).height:,}, game states: {mm.height:,}",
            f"- Different people: {len({p for i in ok for p in i['people']}):,}",
+           "- The collector kept these demos to look at again and says that being included is not an accusation against anyone. "
+           "Suspected cheaters may still be more common here than usual, and a few people are in many of the matches.",
            "- Rounds left out: " + (", ".join(f"{k} {v}" for k, v in sorted(
                pl.DataFrame([{"k": k, "v": v} for i in ok for k, v in i["dropped"].items()], schema={"k": pl.String, "v": pl.Int64})
                .group_by("k").agg(pl.col("v").sum()).iter_rows())) or "none"), "", *HEAD,

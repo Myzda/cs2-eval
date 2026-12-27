@@ -58,7 +58,8 @@ With Python 3.11, 3.12 or 3.13:
 ```bash
 git clone https://github.com/Myzda/cs2-eval.git
 cd cs2-eval
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e '.[dev]'
 
 cs2eval serve                                               # the 2D replay website, with a sample match
@@ -113,6 +114,18 @@ Lower log loss and Brier are better.
 
 The gain on the main test is 0.0063 (95% interval 0.0051 to 0.0075): certain, but not large. A bit more than half comes from training on almost five times as many maps, the rest from the networks that see every player.
 
+### In matchmaking
+
+The model learned only from professional matches. On 284 public Valve matchmaking demos, which it never trained on, it still works, but less well:
+
+| Matches | Maps | Log loss | Right winner | AUC |
+|---|---:|---:|---:|---:|
+| Professional (main test) | 395 | 0.4217 | 78.2% | 0.880 |
+| Premier | 253 | 0.4636 | 76.8% | 0.860 |
+| Competitive | 31 | 0.4615 | 76.1% | 0.857 |
+
+It is too sure of itself there: when it says 97%, that side wins about 95% of the time, and when it says 85%, about 81%. Rounds in matchmaking are thrown away and turned around more often. The demos come from one collection, so they may not be typical of all matchmaking. By rating, situation and map: [reports/matchmaking.md](reports/matchmaking.md).
+
 ### What helped and what didn't
 
 Each group of information was added on its own and kept only if it improved predictions on training matches the model had not seen. The test matches were not used to choose.
@@ -141,6 +154,7 @@ Tried later, on the bigger dataset:
 | How strong the players are, from their earlier matches | no clear effect |
 | Correcting for how often T has won recently | no effect |
 | Learning from the model's own estimate 10 to 20 seconds later, not only from the result (tried on LightGBM) | no clear effect |
+| 8,353 more maps from [CS2RB](https://github.com/williambishop-research/cs2rb), which have less detail | no clear effect |
 
 ![Calibration](reports/figures/calibration.png)
 
@@ -156,6 +170,7 @@ More detail:
 - [reports/ablation.md](reports/ablation.md): which features help, and whether more data would
 - [reports/example_match.md](reports/example_match.md): a full match, with the accounting check for every round
 - [reports/dataset.md](reports/dataset.md): what the data contains
+- [reports/matchmaking.md](reports/matchmaking.md): the test on Premier and Competitive matches
 - [reports/ranking.md](reports/ranking.md): how a WPA ranking differs from kills per round
 - [EXPERIMENTS.md](EXPERIMENTS.md): every idea that was tried, with the result
 - [docs/writeup.md](docs/writeup.md): a short write-up of the project
@@ -175,7 +190,8 @@ The chance of winning the map combines the exact value of the score, the chance 
 
 ## Limitations
 
-- **Professional matches only.** Values may not fit ordinary matchmaking.
+- **Trained on professional matches only.** In matchmaking it is less accurate and too sure of itself, see [above](#in-matchmaking).
+- **Only full 5v5 rounds are rated.** After a player leaves, the rounds without them are skipped. In the matchmaking test that was 6% of rounds.
 - **More than half of the training maps are Dust2.** Train, Vertigo and Cache have ten training maps or fewer each, so expect less there. Hostage maps are refused.
 - **The last seconds of a contested defuse are rough.** With a T still alive, the model reacts too slowly as the defuse nears its end, because there are few examples.
 - **Lines of sight are an estimate.** They are weakest on Nuke, where the floors overlap, and don't know about boxes you can see over.
@@ -198,6 +214,8 @@ python -m cs2eval.ranking          # writes reports/ranking.md
 python -m cs2eval.ablation         # writes reports/ablation.md
 cs2eval analyze samples/falcons-vs-g2-inferno-cologne-2026 --markdown reports/example_match.md
 python scripts/make_figures.py
+python scripts/test_matchmaking.py    # 41 GB, about an hour; demos are deleted once used
+python scripts/report_matchmaking.py  # writes reports/matchmaking.md
 ```
 
 The download can be stopped and restarted. Set `HF_TOKEN` to a read-only Hugging Face token for a higher rate limit. Dataset revisions are pinned, and every file used is listed in [data/manifest.csv](data/manifest.csv) and [data/manifest_cs25k.csv](data/manifest_cs25k.csv). `reports/features.md` was made with an earlier, smaller set of 652 matches.
@@ -221,5 +239,7 @@ The matches come from four public datasets on Hugging Face, whose authors collec
 - [ArnieRamesh/CounterStrike-Dataset](https://huggingface.co/datasets/ArnieRamesh/CounterStrike-Dataset) (CounterStrike-25K), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): training and the main test
 
 The last one forbids commercial use, which is why the model does too.
+
+The matchmaking test uses [dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos), Valve demos collected by DKM GAMING. Nothing was trained on them, and neither the demos nor any player names are in this repository.
 
 The WPA approach follows Xenopoulos et al., [Valuing Player Actions in Counter-Strike: Global Offensive](https://arxiv.org/pdf/2011.01324) (2020). Demos are parsed with [demoparser2](https://github.com/LaihoE/demoparser).

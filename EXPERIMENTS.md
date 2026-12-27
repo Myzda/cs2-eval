@@ -60,15 +60,22 @@ For the map-winning model: the current round and the economy both help.
 | LightGBM with 15, 31 or 127 leaves instead of 63 | 0.0002 to 0.0005 worse |
 | Mixing CS2RB (8,353 more maps, 179,699 rounds) into the network's training | whole model on one of five folds: −0.0002 with the new maps seen once (95% range −0.0004 to +0.0001), +0.0001 seen three times (−0.0002 to +0.0004). Not a clear gain, so the other folds and the test sets were not run. CS2RB has one state every 5 seconds and no weapons, armour or grenades. Shared matches were removed first, and its holdout was not used |
 
-## Running now
+## Test on matchmaking
 
-- **Test on matchmaking:** 286 public Valve demos, mostly Premier ([dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos)), with `scripts/test_matchmaking.py` and `scripts/report_matchmaking.py`. Only a test, nothing is trained on it.
+284 public Valve demos ([dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos)), never trained on. Details in [reports/matchmaking.md](reports/matchmaking.md).
+
+- Premier: 0.4636, 76.8% right (professional: 0.4217, 78.2%). Competitive: 0.4615.
+- The model is too sure of itself. Pulling its answers towards 50% (slope 0.82 on the log odds) gains 0.0039 on matches the correction had not seen (95% range 0.0019 to 0.0059). The same correction makes professional matches about 0.003 worse, so it would only be for matchmaking. **Not in the app yet.** Most of the gap stays.
+- Averaging with the networks still helps there, by 0.0020 over LightGBM alone.
+- The gap is not a parsing fault: matches in which nobody left give 0.466.
+- These matches have now been looked at. A correction or training that uses them needs other matches for a clean test.
 
 ## Not tried yet
 
 - Real map geometry (walls and boxes) for lines of sight, instead of guessing from where players walked. Nuke should gain most.
 - What happened just before: recent shots, sounds and movement.
-- Testing on Premier or other matchmaking demos. All training data is professional, so the accuracy there is unknown.
+- Training on matchmaking matches as well. It needs far more of them than the 284 we have.
+- Rating rounds in which a player is missing (4v5).
 - More Cache, Train and Vertigo matches (ten training maps or fewer each).
 
 ## Data sources
