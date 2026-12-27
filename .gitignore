@@ -4,5 +4,6 @@ __pycache__/
 .pytest_cache/
 data/*
 !data/manifest.csv
+!data/manifest_cs25k.csv
 *.dem
 reports/html/

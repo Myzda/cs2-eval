@@ -3,14 +3,14 @@
 One line of reasoning each.
 
 ## Data
-- **Three public CS2 datasets from Hugging Face** (listed in the README). All are ungated and state a licence. Skipped: `aldigobbler/cs2demos` (no licence), `PriceWang/cs2dem` (needs the owner's approval), `dkmgaming/cs2-demos` (matchmaking, not professional).
+- **Four public CS2 datasets from Hugging Face** (listed in the README). All are ungated and state a licence. Skipped: `aldigobbler/cs2demos` (no licence), `PriceWang/cs2dem` (needs the owner's approval), `dkmgaming/cs2-demos` (matchmaking, not professional).
 - **Version 1 used CS:GO data (ESTA)** because the CS2 dataset first planned no longer exists. It is in the git history up to commit e717052.
-- **The split is by HLTV match id**, which grows over time. Demos carry no date. Matches from 2394000 on are the test set: CAC 2026, the Cologne Major and a few later ones.
-- **900 training and 220 test maps were sampled** with a fixed seed. The learning curve in reports/ablation.md is nearly flat by then: doubling the matches last gained 0.003.
-- **Demos are parsed and deleted one by one**, since the full set is over 500 GB.
+- **The split is by HLTV match id**, which grows over time. Demos carry no date. The main test (`newest`) is every match from 2398500 on, later than all training matches. The tournament matches used to test earlier versions stay out of training as a second test (`test`).
+- **Every usable map is used,** 4,904 in all. Version 3 used a sample of 1,106.
+- **Demos are parsed and deleted one by one**, since the full set is over 1 TB.
 - **Duplicates are found by their kills, not their names.** Two test maps had been uploaded twice under different names.
 - **Maps split into several files, hostage maps and maps with fewer than 10 valid rounds are left out.**
-- **`data/manifest.csv` is committed, the rest of `data/` is not.** It is small and records exactly which files were used.
+- **The two manifests are committed, the rest of `data/` is not.** They are small and record exactly which files were used.
 
 ## Parsing
 - **demoparser2 only, no awpy.** Its built-in win-probability model and map files are not needed.
@@ -23,7 +23,7 @@ One line of reasoning each.
 - **States already decided by the rules are left out of training and testing.** They are trivial and would flatter the metrics.
 - **Walking distances are learned from player movement** in the training matches, not from the game's navigation files. For an unknown map they come from the match itself.
 - **Grenade counts and the bomb's position before the plant are kept although they do not help.** Leaving them out changed cross-validated log loss by 0.0002 or less. Walking distances matter most of these features (0.0024).
-- **Eight groups of context features were tested, two are used:** trading and positioning. Each was added on its own, judged on training matches the model had not seen, and kept only if the whole 95% interval was an improvement. See reports/features.md.
+- **Eight groups of context features were tested, two are used:** trading and positioning. Each was added on its own, judged on training matches the model had not seen, and kept only if the whole 95% interval was an improvement. See reports/features.md. This was done on version 3's smaller training set and not repeated.
 - **The group test was changed once.** The first version judged on a single fifth of the training matches and passed nothing, although the model's errors were clearly linked to several features. The second cross-validates over all training matches and compares sides as T minus CT. Both results are in the report. The test set was not used for either.
 - **Line of sight is estimated from where players walked**, since map geometry is not in a demo. A line that stays over walked ground counts as open. It is weak on Nuke, whose floors overlap.
 - **"What a team knows" uses only what it could know at that moment:** enemies its players saw, shot, damaged or were damaged by. A test cuts rounds off halfway and checks that no feature changes.
@@ -33,11 +33,15 @@ One line of reasoning each.
 
 ## Model
 - **LightGBM** over XGBoost: native categories and missing values, small text model file.
-- **A small neural network is averaged with LightGBM.** Alone it is no better in cross-validation, but the average gains 0.0021 log loss. Averaging two LightGBM models gains only 0.0003, so the gain comes from the network being a different kind of model.
-- **The network runs in NumPy.** PyTorch is only needed for training.
-- **The network has no monotone constraints.** In 60 training matches, 0.04% of kills cost the killer's side more than a point, fewer than with LightGBM alone (0.11%).
+- **Neural networks are averaged with LightGBM** in log odds, with two thirds of the weight on the networks. On training matches they had not seen, LightGBM scored 0.4270, the networks 0.4244 and the average 0.4234.
+- **The networks see ten players, not two teams.** Each player is described by 36 numbers, and a pairwise layer looks at every two players together: distance, who faces whom, height. This replaced a simple network on LightGBM's own features.
+- **Five networks, each trained without a different fifth of the matches.** Together they are the final model, and each one gives fair predictions for the matches it did not see, so the weight and the calibration check needed no extra training.
+- **Size and training time were chosen on one fifth of the training matches.** Wider, deeper and longer-trained networks were no better.
+- **Left out because they did not help:** how players did earlier in the match, how strong players are from earlier matches (0.0002), and a correction for the recent T win rate (0.0000).
+- **The networks run in NumPy.** PyTorch is only needed for training.
+- **The networks have no monotone constraints.** In 60 training matches, 0.06% of kills cost the killer's side more than a point.
 - **Monotone constraints** (LightGBM) on players, HP, armor, equipment, weapons and grenades. Without them noise can make a kill look bad for the killer. Cross-validated cost is in reports/model.md.
-- **Platt scaling only if it helps** on the newest 15% of training matches. Isotonic was rejected because its flat steps would give many events exactly zero WPA.
+- **Platt scaling only if it helps** on training matches the model had not seen. Isotonic was rejected because its flat steps would give many events exactly zero WPA.
 
 ## Match-winning model
 - **The score's value is worked out exactly** from each map's T win rate (first to 13, overtime in blocks of six), then adjusted by the round model and the economy. A free-form model on the same inputs is compared in reports/match_model.md.

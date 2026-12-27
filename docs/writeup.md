@@ -8,17 +8,17 @@ Kill counts say who shot whom, not what it was worth. A kill that turns a 2v3 in
 
 A model estimates the chance that the T side wins the round from its current state. Each kill, damage event, plant or defuse is then worth the change it caused, called win probability added (WPA). The acting player gains it and the victim loses it.
 
-The data is 1,106 professional CS2 maps from three public datasets: 23,439 rounds and about a million game states. The model trains on 890 maps and is tested on 216 maps from later matches, mostly the 2026 Cologne Major.
+The data is 4,904 professional CS2 maps from four public datasets: 101,555 rounds and about 4.5 million game states. The model trains on 4,243 maps. The main test is 395 maps from later matches, and 266 tournament maps serve as a second test.
 
 ## The result
 
-The model averages LightGBM and a small neural network. It reached a log loss of 0.434 on the test maps. LightGBM alone got 0.437, logistic regression 0.447 and the map's average T win rate 0.687.
+The model averages LightGBM with five small neural networks that see all ten players one by one. It reached a log loss of 0.422 on the main test. LightGBM alone got 0.426, logistic regression 0.440 and the map's average T win rate 0.692.
 
-This is version 3. Version 1 was trained on CS:GO, because I could not find CS2 data at the time, and version 2 on CS2. Scored on the same moments, version 2 gets 0.448 and version 3 gets 0.443. Each step was real and each was small. Players alive, health and equipment decide most of a round.
+This is version 4. Version 1 was trained on CS:GO, because I could not find CS2 data at the time, and version 2 on CS2. Version 3 added context such as trades and crossfires, and gets 0.428 on the main test. Each step was real and each was small. Players alive, health and equipment decide most of a round.
 
 ![Calibration](../reports/figures/calibration.png)
 
-Calibration matters more than ranking here, because WPA is a difference between two probabilities. Predictions were 1.3 percentage points off on average, and a few points too high for T when T was ahead.
+Calibration matters more than ranking here, because WPA is a difference between two probabilities. Predictions were 1.3 percentage points off on average, and about 2 points too high for T when T was slightly ahead.
 
 ## Eight ideas, two of them good
 
@@ -27,6 +27,12 @@ For version 3, I tested eight kinds of information a player would think about: t
 Trading and positioning did. Money and the spread of health made the round model worse: more numbers gave it more ways to memorise single rounds. My first test was too weak to see any effect at all, which I noticed because the model's mistakes still lined up with where players were looking.
 
 Economy found its place in a second model, which estimates the chance of winning the whole map. There, knowing what each team can buy next helps.
+
+## More data, and seeing every player
+
+Almost five times as many maps improved the error by 1%. Replacing "Ts have 240 health and three rifles" with ten separate players, and letting the network compare every two of them, gave most of another 1%.
+
+Then the gains stopped. Bigger networks, longer training, each player's form in the match and ratings from earlier matches all changed next to nothing. When the model says 70%, the side wins about 70% of the time, so what is left is mostly what cannot be known in advance: who hits the shot.
 
 ## Three things that mattered
 

@@ -6,7 +6,7 @@ A chess engine gives every position a score, and a move is good or bad by how mu
 
 ![The 2D replay, with the two win-chance bars](reports/figures/replay.png)
 
-The model is trained on 890 professional CS2 maps and tested on 216 later ones, including the 2026 Cologne Major.
+The model is trained on 4,243 professional CS2 maps and tested on 395 later ones.
 
 ## What you get
 
@@ -52,26 +52,36 @@ cs2eval analyze falcons-vs-g2.dem
 
 ## Results
 
-Every test match was played after every training match. The test set has 4,639 rounds.
+The main test is 395 maps (8,374 rounds) that were all played after every training match.
 
 | Chance of winning the round | Log loss | Brier | AUC |
 |---|---:|---:|---:|
-| T win rate of the map | 0.6871 | 0.2470 | 0.547 |
-| Logistic regression | 0.4469 | 0.1495 | 0.864 |
-| LightGBM | 0.4369 | 0.1469 | 0.869 |
-| Neural network | 0.4348 | 0.1461 | 0.870 |
-| **Both averaged (used)** | **0.4340** | **0.1460** | **0.870** |
+| T win rate of the map | 0.6916 | 0.2492 | 0.518 |
+| Logistic regression | 0.4400 | 0.1468 | 0.870 |
+| LightGBM | 0.4258 | 0.1426 | 0.877 |
+| Neural networks | 0.4221 | 0.1413 | 0.879 |
+| **Both averaged (used)** | **0.4217** | **0.1411** | **0.880** |
 
 | Chance of winning the map | Log loss | Brier |
 |---|---:|---:|
 | Always 50% | 0.6931 | 0.2500 |
-| Score only | 0.4806 | 0.1588 |
-| Score and current round | 0.4676 | 0.1541 |
-| **Score, current round and economy (used)** | **0.4645** | **0.1529** |
+| Score only | 0.5163 | 0.1740 |
+| Score and current round | 0.5011 | 0.1683 |
+| **Score, current round and economy (used)** | **0.4978** | **0.1669** |
 
 Lower log loss and Brier are better.
 
-**Compared with version 2**, on the 203,653 moments both can score, log loss went from 0.4482 to 0.4430. That is a gain of 0.0053 (95% interval 0.0039 to 0.0066): real, but small. More than half of it comes from averaging LightGBM with a small neural network, which makes different mistakes. Version 1, trained on CS:GO, scored 0.4554 on version 2's test moments. The table above also counts moments during a defuse, which version 2 could not see and which are easier.
+**Compared with version 3**, on the same moments:
+
+| Moments | Version 3 | Now |
+|---|---:|---:|
+| All, main test | 0.4279 | **0.4217** |
+| All, earlier test (266 tournament maps) | 0.4319 | **0.4256** |
+| Even fights, main test | 0.5999 | **0.5936** |
+| One player left on a side, main test | 0.1746 | **0.1703** |
+| Bomb planted, main test | 0.2389 | **0.2311** |
+
+The gain on the main test is 0.0063 (95% interval 0.0051 to 0.0075): certain, but not large. A bit more than half comes from training on almost five times as many maps, the rest from the networks that see every player.
 
 ### What helped and what didn't
 
@@ -90,9 +100,20 @@ Each group of information was added on its own and kept only if it improved pred
 
 Players alive, health, armor and equipment already explain most of a round, so there is little left for the rest to add.
 
+Tried later, on the bigger dataset:
+
+| Idea | Result |
+|---|---|
+| Almost five times as many training maps | **helped** |
+| Networks that see all ten players, and every pair of them | **helped** |
+| Bigger networks, or training them for longer | no better |
+| How each player did earlier in the match | no clear effect |
+| How strong the players are, from their earlier matches | no clear effect |
+| Correcting for how often T has won recently | no effect |
+
 ![Calibration](reports/figures/calibration.png)
 
-Predictions are 1.3 percentage points off on average. The weak spot is states the model thinks T is winning: when it says 60% to 90%, T wins about 2 to 3 points less often. CTs won more rounds in the test matches (55.6%) than in the training matches (51.5%), which may be part of the reason.
+Predictions are 1.3 percentage points off on average. They lean slightly towards T: when the model says 50% to 80%, T wins about 2 points less often. T won 48.7% of the training rounds but only 46.7% of the test rounds, which may be part of the reason.
 
 The parser was checked against the analysis that comes with one of the datasets: on 783 maps, 16,510 of 16,511 rounds have the same winner, start and number of kills. The one other round is missing from that analysis.
 
@@ -111,7 +132,7 @@ More detail:
 
 1. **Parse.** A demo becomes five tables: rounds, kills, damage, bomb events, and player state twice a second.
 2. **Replay.** Each round is replayed to get the state just before and just after every event, and every 5 seconds: players alive, HP, armor, equipment, weapons, grenades, time, score, the bomb, how far each side is from the bombsites on foot, who can trade whom, and who is watching whom.
-3. **Estimate.** LightGBM and a small neural network each turn a state into P(T wins), and their answers are averaged. LightGBM is constrained so that having more players, HP or equipment never lowers a side's chance.
+3. **Estimate.** Two kinds of model each turn a state into P(T wins), and their answers are averaged. LightGBM works on totals for each side and is constrained so that having more players, HP or equipment never lowers a side's chance. Five small neural networks see all ten players one by one: where each stands and looks, their health, their weapons, and how every pair of players is placed towards each other.
 4. **Score.** An event is worth the change it caused. The acting player gets it and the victim loses the same amount. Kill credit is shared with teammates who damaged or flashed the victim.
 5. **Label.** A big gain is good, great or brilliant. A costly death is an inaccuracy, a mistake or a blunder, but only if no teammate was in place to trade it. A teammate who was in place and didn't take the trade gets a missed trade.
 6. **Balance the books.** Change between events (time passing, movement, the bomb timer) goes to an unattributed bucket. In every round, attributed plus unattributed equals the outcome minus the starting chance.
@@ -123,7 +144,7 @@ The chance of winning the map combines the exact value of the score, the chance 
 ## Limitations
 
 - **Professional matches only.** Values may not fit ordinary matchmaking.
-- **Few or no examples of some maps.** Train and Vertigo have three training maps each, and Cache none. On the one Cache map in the test set the model did clearly worse. Hostage maps are refused.
+- **More than half of the training maps are Dust2.** Train, Vertigo and Cache have ten training maps or fewer each, so expect less there. Hostage maps are refused.
 - **The last seconds of a contested defuse are rough.** With a T still alive, the model reacts too slowly as the defuse nears its end, because there are few examples.
 - **Lines of sight are an estimate.** They are weakest on Nuke, where the floors overlap, and don't know about boxes you can see over.
 - **The map model treats both teams as equally strong.** It does not know who is playing.
@@ -135,10 +156,11 @@ The chance of winning the map combines the exact value of the score, the chance 
 
 ```bash
 pip install -e '.[train]'          # PyTorch, only needed for training
-python scripts/download_data.py    # about 2 hours and 520 GB of traffic; demos are deleted once parsed
+python scripts/download_data.py    # about 1.2 TB of traffic over several hours; demos are deleted once parsed
+python scripts/download_cs25k.py   # another 67 GB, already parsed by its author
 python -m cs2eval.dataset          # writes data/states.parquet and reports/dataset.md
 python -m cs2eval.groups           # writes reports/features.md: which groups of features help
-python -m cs2eval.train            # writes both models, reports/model.md and reports/match_model.md
+python -m cs2eval.train            # writes both models, reports/model.md and reports/match_model.md; 2 to 3 hours on 4 cores
 python -m cs2eval.mapdraw          # draws the fallback maps
 python -m cs2eval.ranking          # writes reports/ranking.md
 python -m cs2eval.ablation         # writes reports/ablation.md
@@ -146,14 +168,17 @@ cs2eval analyze samples/falcons-vs-g2-inferno-cologne-2026 --markdown reports/ex
 python scripts/make_figures.py
 ```
 
-The download can be stopped and restarted. Set `HF_TOKEN` to a read-only Hugging Face token for a higher rate limit. The sample is fixed by a seed and pinned dataset revisions, and every file used is listed in [data/manifest.csv](data/manifest.csv).
+The download can be stopped and restarted. Set `HF_TOKEN` to a read-only Hugging Face token for a higher rate limit. Dataset revisions are pinned, and every file used is listed in [data/manifest.csv](data/manifest.csv) and [data/manifest_cs25k.csv](data/manifest_cs25k.csv). `reports/features.md` was made with an earlier, smaller set of 652 matches.
 
 ## Data credits
 
-Demos come from three public datasets on Hugging Face, whose authors collected them from HLTV:
+The matches come from four public datasets on Hugging Face, whose authors collected them from HLTV:
 
-- [blanchon/cs2_dataset_demo](https://huggingface.co/datasets/blanchon/cs2_dataset_demo), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): most of the training set
-- [skkwowee/chimera-cs2](https://huggingface.co/datasets/skkwowee/chimera-cs2), MIT: training and test
-- [cs2povarchive/cs2-demos](https://huggingface.co/datasets/cs2povarchive/cs2-demos), Apache-2.0: most of the test set, and the match in `samples/`, which is reduced to the fields this project reads
+- [blanchon/cs2_dataset_demo](https://huggingface.co/datasets/blanchon/cs2_dataset_demo), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): training
+- [skkwowee/chimera-cs2](https://huggingface.co/datasets/skkwowee/chimera-cs2), MIT: training and the earlier test
+- [cs2povarchive/cs2-demos](https://huggingface.co/datasets/cs2povarchive/cs2-demos), Apache-2.0: the earlier test, and the match in `samples/`, which is reduced to the fields this project reads
+- [ArnieRamesh/CounterStrike-Dataset](https://huggingface.co/datasets/ArnieRamesh/CounterStrike-Dataset) (CounterStrike-25K), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): training and the main test
+
+The last one forbids commercial use, and the trained model learned from it, so **don't use the model in this repository commercially**.
 
 The WPA approach follows Xenopoulos et al., [Valuing Player Actions in Counter-Strike: Global Offensive](https://arxiv.org/pdf/2011.01324) (2020). Demos are parsed with [demoparser2](https://github.com/LaihoE/demoparser).

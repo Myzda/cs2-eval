@@ -133,8 +133,8 @@ def write_manifest(rows: list[dict], path: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--train", type=int, default=900)
-    ap.add_argument("--test", type=int, default=220)
+    ap.add_argument("--train", type=int, default=9999)
+    ap.add_argument("--test", type=int, default=9999)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--workers", type=int, default=2, help="parsing processes")
     ap.add_argument("--out", type=Path, default=Path("data"))

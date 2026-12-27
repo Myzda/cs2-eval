@@ -1,5 +1,13 @@
 # Progress
 
+## Version 4: all the data and ten-player networks (done)
+
+- [x] Simple neural network averaged with LightGBM
+- [x] Converter for the CounterStrike-25K dataset, checked against demos of the same matches
+- [x] Downloaded the remaining demos and the new dataset: 4,904 usable maps
+- [x] Retrained on all of it, with the newest matches kept aside as a fresh test
+- [x] Networks that see all ten players; better on unseen matches, so they replaced the simple one
+
 ## Version 3: context, map-winning model and 2D replay (done)
 
 - [x] 2D replay website, with Valve's radar images and drawn maps as fallback
@@ -21,17 +29,9 @@
 - [x] Ablation, learning curve and player ranking
 - [x] README, DECISIONS and write-up rewritten for CS2
 
-## Bigger retrain (in progress)
-
-- [x] Simple neural network averaged with LightGBM
-- [x] Converter for the CounterStrike-25K dataset, checked against demos of the same matches
-- [ ] Download the remaining demos and the new dataset
-- [ ] Retrain on all of it, with the newest matches kept aside as a fresh test
-- [ ] Ten-player network, kept only if it is better on unseen matches
-
 ## Ideas for later
 
-- Team strength in the map-winning model
+- Team strength in the map-winning model (it did not help the round model)
 - Real map geometry for lines of sight
 - Give credit for utility
 
