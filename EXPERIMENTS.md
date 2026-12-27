@@ -87,7 +87,7 @@ For the map-winning model: the current round and the economy both help.
 | [CS2RB](https://github.com/williambishop-research/cs2rb), CC BY 4.0 | tested, no clear gain, not used |
 | aldigobbler/cs2demos | skipped, no licence |
 | PriceWang/cs2dem | skipped, needs the owner's approval |
-| dkmgaming/cs2-demos | skipped because it is matchmaking; **worth another look for Premier** |
+| dkmgaming/cs2-demos | used as the matchmaking test, never for training; its licence is only given as "other" |
 | HLTV | not scraped; demos can be downloaded by hand |
 | Leetify | not usable: its rules forbid keeping data over 8 hours or building datasets |
 
