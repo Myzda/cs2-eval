@@ -8,13 +8,17 @@ from __future__ import annotations
 import asyncio
 import bz2
 import gzip
+import http.client
 import json
+import os
 import re
 import secrets
 import shutil
+import socket
 import tempfile
 import threading
 import time
+import urllib.request
 import webbrowser
 import zlib
 from concurrent.futures import ProcessPoolExecutor
@@ -228,11 +232,39 @@ def create_app(keep_hours: float = 24, max_bytes: int = MAX_BYTES) -> Starlette:
         Route("/r/{id}/", viewer), Route("/r/{id}/data", data), Route("/r/{id}/replay.html", single)])
 
 
+def _free(host: str, port: int) -> bool:
+    with socket.socket() as s:
+        if os.name != "nt":  # there it would allow sharing a port that is in use
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def _is_ours(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            return b"Watch your match with an eval bar" in r.read(20_000)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
 def run(host: str, port: int, keep_hours: float, browser: bool) -> None:
     import uvicorn
+    site = lambda port: f"http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}/"
+    if not _free(host, port):
+        if _is_ours(site(port)):
+            print(f"cs2-eval is already running at {site(port)}")
+            if browser:
+                webbrowser.open(site(port))
+            return
+        port = next((p for p in range(port + 1, port + 20) if _free(host, p)), port)
+    print("Starting cs2-eval...")
     fetch()
-    url = f"http://{'localhost' if host in ('0.0.0.0', '127.0.0.1') else host}:{port}/"
-    print(f"cs2-eval is running at {url}  (Ctrl+C to stop)")
+    url = site(port)
+    print(f"cs2-eval is running at {url}\nKeep this window open while you use it. Close it to stop.")
     if browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
     uvicorn.run(create_app(keep_hours), host=host, port=port, log_level="warning")

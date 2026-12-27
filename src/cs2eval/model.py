@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import lightgbm as lgb
 import numpy as np
 import polars as pl
 
 from .geometry import Geometry
 from .network import Network
 from .state import FEATURES
+from .trees import Trees
 
 ASSETS = Path(__file__).parent / "assets"
 CATEGORICAL = ["map_name", "bomb_site"]
@@ -44,9 +44,10 @@ def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
 
 
 class WinProbModel:
-    def __init__(self, booster: lgb.Booster, categories: dict, geo: Geometry,
+    def __init__(self, booster, categories: dict, geo: Geometry,
                  platt: tuple[float, float] | None = None, info: dict | None = None, match=None,
                  network: Network | None = None):
+        # Trees, or a LightGBM Booster right after training
         self.booster, self.categories, self.geo = booster, categories, geo
         self.platt, self.info = platt, info or {}
         self.network = network
@@ -79,6 +80,6 @@ class WinProbModel:
         from .matchwin import MatchModel
         match = MatchModel.load(folder) if (folder / "match_model.json").exists() else None
         net = folder / "network.npz"
-        return cls(lgb.Booster(model_file=str(folder / "wp_model.txt")), meta["categories"],
+        return cls(Trees.load(folder / "wp_model.txt"), meta["categories"],
                    Geometry.load(folder / "geometry.parquet"), meta["platt"], meta["info"], match,
                    Network.load(net, meta["categories"]) if net.exists() else None)

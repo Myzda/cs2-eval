@@ -23,7 +23,35 @@ The model is trained on 4,243 professional CS2 maps and tested on 395 later ones
 
 ## Run it
 
-You need Python 3.11, 3.12 or 3.13.
+You don't need Python or anything else beforehand. Click **Code**, then **Download ZIP** at the top of this page, and unpack it.
+
+- **Windows:** double-click `Install on Windows.bat` in the unpacked folder. If Windows warns about an unknown file, choose "More info" and "Run anyway".
+- **Mac and Linux:** open a terminal, type `sh` and a space, drag `install.sh` into the window and press Enter.
+
+This sets everything up, starts the website and opens it in your browser. After that, start it with **CS2 Eval** on your desktop (on Linux: in the applications menu). Close its window to stop it. To update, download the ZIP again and repeat the steps.
+
+Everything is in one folder, about 700 MB: `%LOCALAPPDATA%\cs2-eval` on Windows, `~/.local/share/cs2-eval` on a Mac or Linux. To uninstall, delete it and the shortcut.
+
+<details>
+<summary>One line instead of the ZIP (only works while this repository is public)</summary>
+
+Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/Myzda/cs2-eval/main/install.ps1 | iex"
+```
+
+Mac and Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Myzda/cs2-eval/main/install.sh | sh
+```
+
+</details>
+
+### For developers
+
+With Python 3.11, 3.12 or 3.13:
 
 ```bash
 git clone https://github.com/Myzda/cs2-eval.git

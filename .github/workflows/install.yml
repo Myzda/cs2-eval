@@ -1,0 +1,53 @@
+# Runs the real installers on Windows, Mac and Linux. Only when something they depend on changes.
+name: Installers
+on:
+  workflow_dispatch:
+  push:
+    paths: [install.ps1, install.sh, "Install on Windows.bat", pyproject.toml, .github/workflows/install.yml]
+permissions:
+  contents: read
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CS2EVAL_NO_START: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call "Install on Windows.bat"
+      - name: Install again, as an update (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CS2 Eval.lnk'
+          if (-not (Test-Path $link)) { throw 'no shortcut' }
+          (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          "EXE=$env:LOCALAPPDATA\cs2-eval\venv\Scripts\cs2eval.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install, then again as an update (Mac and Linux)
+        if: runner.os != 'Windows'
+        run: |
+          sh install.sh
+          sh install.sh
+          echo "EXE=$HOME/.local/share/cs2-eval/venv/bin/cs2eval" >> "$GITHUB_ENV"
+      - name: Analyze a match and open the website
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/away"; repo=$PWD; cd "$RUNNER_TEMP/away"
+          "$EXE" analyze "$repo/samples/falcons-vs-g2-inferno-cologne-2026"
+          "$EXE" serve --no-browser &
+          for i in $(seq 40); do curl -fs http://127.0.0.1:8000/r/sample/data -o replay && break; sleep 1; done
+          curl -fs http://127.0.0.1:8000/ | grep "Watch your match with an eval bar"
+          test "$(wc -c < replay)" -gt 100000
+          "$EXE" serve --no-browser | grep "already running"

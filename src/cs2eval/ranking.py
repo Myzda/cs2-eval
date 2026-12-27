@@ -17,7 +17,6 @@ from .wpa import accounting_error, analyze
 
 def _one(folder: Path) -> tuple[pl.DataFrame, float]:
     model = WinProbModel.load()
-    model.booster.params["num_threads"] = 1  # one process per core already
     a = analyze(Match.load(folder), model)
     r = a.rounds.select("round_num", "winner")
     won = (a.match.players.select("round_num", "player_id", "side").unique()
