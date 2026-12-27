@@ -61,7 +61,7 @@ For the map-winning model: the current round and the economy both help.
 
 ## Running now
 
-- **CS2RB data** ([source](https://github.com/williambishop-research/cs2rb), CC BY 4.0): 8,353 more maps and 179,699 rounds, one state every 5 seconds. It has positions, views, health, bomb and money, but no weapons, armour or grenades. Maps that are also in our data were found by comparing round winners and money, and their whole matches were removed. The separate holdout is left out, because its author asks not to train on it. On matches in both datasets, the main features agree with our parser (0.97 to 1.00). The question is whether mixing it into the network's training helps.
+- **CS2RB data** ([source](https://github.com/williambishop-research/cs2rb), CC BY 4.0): 8,353 more maps and 179,699 rounds, one state every 5 seconds. It has positions, views, health, bomb and money, but no weapons, armour or grenades. Maps that are also in our data were found by comparing round winners and money, and their whole matches were removed. The separate holdout is left out, because its author asks not to train on it. On matches in both datasets, the main features agree with our parser (0.97 to 1.00). The question is whether mixing it into the network's training helps. First version (new maps seen once), on one of five folds: network 0.42372 → 0.42343, whole model 0.42264 → 0.42246, so a gain of only 0.0002. The second version (new maps seen three times) is still training.
 
 ## Not tried yet
 
