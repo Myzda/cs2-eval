@@ -11,9 +11,9 @@ import polars as pl
 from sklearn.metrics import log_loss
 from sklearn.model_selection import GroupKFold
 
-from .model import CATEGORICAL, WinProbModel, encode
+from .model import CATEGORICAL, WinProbModel
 from .state import FEATURES, LOADOUT
-from .train import params
+from .train import matrix, params
 
 GROUPS = {
     "Walking distances and players near sites": [f for f in FEATURES if "_dist_" in f and "bomb" not in f or "_near_" in f],
@@ -38,8 +38,9 @@ def main() -> None:
     ap.add_argument("--report", type=Path, default=Path("reports/ablation.md"))
     a = ap.parse_args()
     info = WinProbModel.load().info
-    df = pl.read_parquet(a.data / "states.parquet").filter(pl.col("split") == "train")
-    x = encode(df, {c: sorted(df[c].unique()) for c in CATEGORICAL})
+    df = pl.scan_parquet(a.data / "states.parquet").filter(pl.col("split") == "train").select(
+        "match_id", "t_win", *FEATURES).collect()
+    x = matrix(df, {c: sorted(df[c].unique()) for c in CATEGORICAL})
     y, ids = df["t_win"].to_numpy().astype(float), df["match_id"].to_numpy()
     folds = list(GroupKFold(4, shuffle=True, random_state=7).split(x, y, ids))
     everything = list(range(len(FEATURES)))
@@ -68,7 +69,7 @@ def main() -> None:
         print(share, curve[-1], flush=True)
     out = ["# What helps the model", "",
            "All numbers are four-fold cross-validated log loss on training matches, grouped by match. "
-           "The test set is not used here.", "",
+           "The test set is not used here. This is LightGBM alone, without the networks.", "",
            f"Full model: **{np.mean(full):.4f}**", "", "## Leaving feature groups out", "",
            "A positive change means the model gets worse without the group.", "",
            "| Left out | Log loss | Change | Worse in |", "|---|---:|---:|---:|"]
