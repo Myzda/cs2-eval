@@ -60,6 +60,10 @@ For the map-winning model: the current round and the economy both help.
 | LightGBM with 15, 31 or 127 leaves instead of 63 | 0.0002 to 0.0005 worse |
 | Mixing CS2RB (8,353 more maps, 179,699 rounds) into the network's training | whole model on one of five folds: −0.0002 with the new maps seen once (95% range −0.0004 to +0.0001), +0.0001 seen three times (−0.0002 to +0.0004). Not a clear gain, so the other folds and the test sets were not run. CS2RB has one state every 5 seconds and no weapons, armour or grenades. Shared matches were removed first, and its holdout was not used |
 
+## Running now
+
+- **Test on matchmaking:** 286 public Valve demos, mostly Premier ([dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos)), with `scripts/test_matchmaking.py` and `scripts/report_matchmaking.py`. Only a test, nothing is trained on it.
+
 ## Not tried yet
 
 - Real map geometry (walls and boxes) for lines of sight, instead of guessing from where players walked. Nuke should gain most.
