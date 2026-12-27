@@ -110,6 +110,7 @@ Tried later, on the bigger dataset:
 | How each player did earlier in the match | no clear effect |
 | How strong the players are, from their earlier matches | no clear effect |
 | Correcting for how often T has won recently | no effect |
+| Learning from the model's own estimate 10 to 20 seconds later, not only from the result (tried on LightGBM) | no clear effect |
 
 ![Calibration](reports/figures/calibration.png)
 
