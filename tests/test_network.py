@@ -86,3 +86,10 @@ def test_the_model_is_the_average_of_trees_and_networks(states):
     lo, hi = sorted((trees[0], sigmoid(m.network.logit(one))[0]))
     assert lo - 1e-9 <= m.predict(one)[0] <= hi + 1e-9
     assert set(m.network.inputs.numeric) <= set(FEATURES)
+
+
+def test_matchmaking_pulls_the_chance_towards_even(states):
+    m = WinProbModel.load()
+    pro, casual = m.predict(states), m.predict(states, mode="Premier")
+    assert (np.abs(casual - 0.5) <= np.abs(pro - 0.5)).all() and ((casual > 0.5) == (pro > 0.5)).all()
+    assert np.allclose(m.predict(states, mode=None), pro)

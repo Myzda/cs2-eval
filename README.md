@@ -124,7 +124,7 @@ The model learned only from professional matches. On 284 public Valve matchmakin
 | Premier | 253 | 0.4636 | 76.8% | 0.860 |
 | Competitive | 31 | 0.4615 | 76.1% | 0.857 |
 
-It is too sure of itself there: when it says 97%, that side wins about 95% of the time, and when it says 85%, about 81%. Rounds in matchmaking are thrown away and turned around more often. The demos come from one collection, so they may not be typical of all matchmaking. By rating, situation and map: [reports/matchmaking.md](reports/matchmaking.md).
+It is too sure of itself there: when it says 97%, that side wins about 95% of the time, and when it says 85%, about 81%. So the app recognises Premier and Competitive demos and pulls their win chances a little towards 50%. On matches of people the correction was not learned from, that lowers the log loss from 0.4633 to 0.4595 for both kinds together. Demos from other places, such as FACEIT, get no correction, because there was nothing to test it on. The demos come from one collection, so they may not be typical of all matchmaking. By rating, situation and map: [reports/matchmaking.md](reports/matchmaking.md).
 
 ### What helped and what didn't
 
@@ -190,7 +190,7 @@ The chance of winning the map combines the exact value of the score, the chance 
 
 ## Limitations
 
-- **Trained on professional matches only.** In matchmaking it is less accurate and too sure of itself, see [above](#in-matchmaking).
+- **Trained on professional matches only.** In matchmaking it is less accurate, also after the correction [above](#in-matchmaking).
 - **Only full 5v5 rounds are rated.** After a player leaves, the rounds without them are skipped. In the matchmaking test that was 6% of rounds.
 - **More than half of the training maps are Dust2.** Train, Vertigo and Cache have ten training maps or fewer each, so expect less there. Hostage maps are refused.
 - **The last seconds of a contested defuse are rough.** With a T still alive, the model reacts too slowly as the defuse nears its end, because there are few examples.

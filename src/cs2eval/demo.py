@@ -19,7 +19,8 @@ REASONS = {"ct_killed": "t_elimination", "t_killed": "ct_elimination", "bomb_exp
            1: "exploded", 7: "defused", 8: "ct_elimination", 9: "t_elimination", 12: "time"}
 PLAYER_PROPS = ["X", "Y", "Z", "health", "armor_value", "has_helmet", "has_defuser",
                 "current_equip_value", "is_alive", "team_num", "team_rounds_total",
-                "team_clan_name", "inventory", "last_place_name"]
+                "team_clan_name", "inventory", "last_place_name", "comp_rank_type"]
+MODES = {11: "Premier", 12: "Competitive"}  # Valve matchmaking; other servers write -1
 EVENTS = ["round_freeze_end", "round_end", "player_death", "player_hurt", "bomb_planted",
           "bomb_defused"]
 GRENADES = {"Smoke Grenade": "smokes", "Flashbang": "flashes", "High Explosive Grenade": "hes",
@@ -72,6 +73,12 @@ def _loadout(items) -> dict:
 def _person(e: dict, src: str, dst: str) -> dict:
     return {f"{dst}_id": _id(e.get(f"{src}_steamid")), f"{dst}_name": _none(e.get(f"{src}_name")),
             f"{dst}_side": _side(e.get(f"{src}_team_num"))}
+
+
+def _mode(snaps: dict) -> str | None:
+    """The kind of Valve matchmaking, or None for any other match, such as a professional one."""
+    kinds = Counter(MODES.get(_none(p.get("comp_rank_type"))) for rows in snaps.values() for p in rows)
+    return kinds.most_common(1)[0][0] if kinds else None
 
 
 def _site(event: dict) -> str | None:
@@ -213,7 +220,7 @@ def parse_dem(path: str | Path, parser=None, extras: bool = True) -> Match:
                     "place": _none(p.get("last_place_name"))})
     meta = {"match_id": path.stem, "map_id": path.stem,
             "map_name": header.get("map_name", "unknown"), "date": None,
-            "tick_rate": float(TICK_RATE), "event": None, "patch": header.get("patch_version"),
+            "tick_rate": float(TICK_RATE), "event": None, "patch": header.get("patch_version"), "mode": _mode(snaps),
             "match_name": path.stem}
     if not rows["rounds"]:
         raise ValueError("no complete 5v5 rounds found. Only full 5v5 matches work, and the file must be complete")

@@ -6,12 +6,13 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
+from scipy.optimize import minimize_scalar
 from sklearn.metrics import log_loss, roc_auc_score
 
 from cs2eval.dataset import load_players
-from cs2eval.model import WinProbModel, logit, sigmoid
+from cs2eval.model import MATCHMAKING_SLOPE, WinProbModel, logit, sigmoid
 from cs2eval.state import FEATURES
-from cs2eval.train import ece, fit_platt
+from cs2eval.train import ece
 
 DATA = Path("data")
 PRO = next((p for p in (DATA, DATA / "v3") if (p / "players.bin").exists()), DATA)
@@ -43,16 +44,38 @@ HEAD = ["| | Maps | Log loss (95% range) | Expected by the model | Right winner 
         "|---|---:|---:|---:|---:|---:|---:|"]
 
 
-def recalibrated(d: pl.DataFrame, folds: int = 5) -> tuple[np.ndarray, np.ndarray]:
-    """Predictions with a two-number correction, learned on the other matches."""
+def groups(info: list[dict]) -> dict[str, int]:
+    """Matches that share a person, directly or through other matches, get the same number."""
+    parent, seen = list(range(len(info))), {}
+
+    def top(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    for n, i in enumerate(info):
+        for person in i["people"]:
+            parent[top(n)] = top(seen.setdefault(person, n))
+    return {i["match"]: top(n) for n, i in enumerate(info)}
+
+
+def best_slope(p: np.ndarray, y: np.ndarray) -> float:
+    z = logit(p)
+    return minimize_scalar(lambda a: np.logaddexp(0, a * z).mean() - (y * a * z).mean(), bounds=(0.4, 1.4), method="bounded").x
+
+
+def corrected(d: pl.DataFrame, group: np.ndarray, folds: int = 5) -> tuple[np.ndarray, list[float]]:
+    """Predictions pulled towards 50% by a factor learned on matches of other people."""
     y, p = d["t_win"].to_numpy().astype(float), d["p"].to_numpy()
-    part = np.unique(d["match_id"].to_numpy(), return_inverse=True)[1] % folds
-    out, fits = p.copy(), []
+    names, inv, size = np.unique(group, return_inverse=True, return_counts=True)
+    fold, total = np.zeros(len(names), int), np.zeros(folds)
+    for g in np.argsort(-size):  # large groups first, each to the emptiest fold
+        fold[g] = total.argmin()
+        total[fold[g]] += size[g]
+    part, out, slopes = fold[inv], p.copy(), []
     for k in range(folds):
-        a, b = fit_platt(p[part != k], y[part != k])
-        fits.append((a, b))
-        out[part == k] = sigmoid(a * logit(p[part == k]) + b)
-    return out, np.mean(fits, 0)
+        slopes.append(best_slope(p[part != k], y[part != k]))
+        out[part == k] = sigmoid(slopes[-1] * logit(p[part == k]))
+    return out, slopes
 
 
 def professional() -> pl.DataFrame:
@@ -81,7 +104,7 @@ def main() -> None:
     pro = professional()
     premier = mm.filter(pl.col("mode") == "Premier")
     out = ["# Matchmaking test", "", "The model learned only from professional matches. These are public Valve matchmaking demos from "
-           "[dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). Nothing was trained or chosen on them.", "",
+           "[dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). The model was not trained on them; only the correction at the end was learned from them.", "",
            f"- Demos: {len(info)}, used: {len(ok)}, " + ", ".join(
                f"{m}: {sum(i['mode'] == m for i in ok)}" for m in sorted({i["mode"] for i in ok})),
            f"- Rounds: {mm.unique(['match_id', 'round_num']).height:,}, game states: {mm.height:,}",
@@ -112,16 +135,26 @@ def main() -> None:
         out.append(f"| {m} | {n} | {'–' if q is None else f'{q:.1%}'} | {d.filter(start)['t_win'].mean():.1%} | {d.filter(start)['p'].mean():.1%} | "
                    f"{log_loss(d['t_win'].to_numpy(), d['p'].to_numpy(), labels=[0, 1]):.4f} |")
     y, p = mm["t_win"].to_numpy().astype(float), mm["p"].to_numpy()
-    fixed, (slope, shift) = recalibrated(mm)
-    lo, hi = interval(mm, losses(y, fixed) - losses(y, p))
-    out += ["", "## Would a correction for matchmaking help?", "",
-            f"A two-number correction (slope {slope:.3f}, shift {shift:+.3f}), learned on four fifths of these matches and tested on the "
-            f"rest, changes the log loss by {log_loss(y, fixed) - log_loss(y, p):+.4f} ({lo:+.4f} to {hi:+.4f}). A slope of 1 and a shift of 0 mean "
-            "that the percentages are already right; a slope under 1 means the model is too sure.", "",
-            "| The model says T wins | T won | States |", "|---|---:|---:|"]
+    group = groups(ok)
+    group = np.array([group[m] for m in mm["match_id"]])
+    fixed, slopes = corrected(mm, group)
+    used = sigmoid(MATCHMAKING_SLOPE * logit(p))
+    lo, hi = interval(pl.DataFrame({"match_id": group}), losses(y, fixed) - losses(y, p))
+    yp, pp = pro["t_win"].to_numpy().astype(float), pro["p"].to_numpy()
+    worse = log_loss(yp, sigmoid(MATCHMAKING_SLOPE * logit(pp))) - log_loss(yp, pp)
+    out += ["", "## The correction for matchmaking", "",
+            "The tables above show the model without a correction. It is too sure of itself here, so for Premier and Competitive demos the app "
+            f"multiplies its log odds by {MATCHMAKING_SLOPE}, which pulls every chance a little towards 50%. The best factor on all these matches "
+            f"is {best_slope(p, y):.3f}.", "",
+            "To test this fairly, the factor was learned on four fifths of the matches and tried on the rest, with matches that share a "
+            f"person always kept together. The five factors were {min(slopes):.2f} to {max(slopes):.2f}, and the log loss went from "
+            f"{log_loss(y, p):.4f} to {log_loss(y, fixed):.4f}: {log_loss(y, fixed) - log_loss(y, p):+.4f} (95% range {lo:+.4f} to {hi:+.4f}). "
+            f"In professional matches the same factor would make it worse by {worse:.4f}, so it is not used there. "
+            "The chance of winning the map uses the corrected round chance and needed no correction of its own.", "",
+            "| T's chance, model | T's chance, corrected | T won | States |", "|---:|---:|---:|---:|"]
     for b in range(10):
         i = np.minimum((p * 10).astype(int), 9) == b
-        out.append(f"| {p[i].mean():.1%} | {y[i].mean():.1%} | {i.sum():,} |")
+        out.append(f"| {p[i].mean():.1%} | {used[i].mean():.1%} | {y[i].mean():.1%} | {i.sum():,} |")
     Path("reports/matchmaking.md").write_text("\n".join(out) + "\n")
     print("\n".join(out))
 

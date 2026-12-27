@@ -65,7 +65,10 @@ For the map-winning model: the current round and the economy both help.
 284 public Valve demos ([dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos)), never trained on. Details in [reports/matchmaking.md](reports/matchmaking.md).
 
 - Premier: 0.4636, 76.8% right (professional: 0.4217, 78.2%). Competitive: 0.4615.
-- The model is too sure of itself. Pulling its answers towards 50% (slope 0.82 on the log odds) gains 0.0039 on matches the correction had not seen (95% range 0.0019 to 0.0059). The same correction makes professional matches about 0.003 worse, so it would only be for matchmaking. **Not in the app yet.** Most of the gap stays.
+- The model is too sure of itself. **In the app for Premier and Competitive demos:** the log odds times 0.82, which gains 0.0038 (95% range 0.0011 to 0.0054) on matches of people it was not learned from. It would make professional matches 0.0033 worse, so it is not used there. Most of the gap stays.
+- A shift towards one side on top of that factor: only 0.0001 better, not used.
+- The best factor is about 0.8 below 20,000 rating and 0.88 above, but one factor for all is used: too few matches to split.
+- The map-winning model needs no correction: 0.5193 before, 0.5191 with the corrected round chance, and a factor of its own makes it 0.0004 worse.
 - Averaging with the networks still helps there, by 0.0020 over LightGBM alone.
 - The gap is not a parsing fault: matches in which nobody left give 0.466.
 - These matches have now been looked at. A correction or training that uses them needs other matches for a clean test.

@@ -171,7 +171,7 @@ function round(i,s=0){
  for(const s of['T','CT']){const box=$('t'+s),h=el('h2');h.append(el('span','',`${R.teams[s==='T'?0:1]} (${s})`),el('span'));box.replaceChildren(h);if(R.buy&&R.buy[s]){const b=el('p','buy'),m=el('span');m.id='m'+s;b.append(el('b','',R.buy[s][0]),m);b.title='Gear worth '+cash(R.buy[s][1])+' after buying';box.append(b)}
   for(const p of R.players.filter(p=>p.side===s)){const c=el('div','pl'),n=el('span','',D.players[p.i].name),w=el('span','w'),hp=el('em'),i=el('i'),m=el('span','m');n.append(w);c.append(n,m,hp,i);box.append(c);cards[p.i]={box:c,w,hp,i,m}}}
  $('app').classList.toggle('nomap',R.curve[0][2]==null);
- $('where').textContent=`${D.map} · Round ${R.n}, ${R.teams[0]} ${R.score[0]}–${R.score[1]} ${R.teams[1]}`;
+ $('where').textContent=`${D.map}${D.mode?` · ${D.mode}`:''} · Round ${R.n}, ${R.teams[0]} ${R.score[0]}–${R.score[1]} ${R.teams[1]}`;
  [...$('rounds').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===ri));$('line').setAttribute('aria-valuemax',R.seconds);
  history.replaceState(null,'','#r'+R.n);seek(s)}
 function play(on){playing=on;$('play').textContent=on?'Pause':'Play';if(on){if(t>=R.seconds&&ri===D.rounds.length-1)seek(0);last=performance.now();requestAnimationFrame(tick)}}
@@ -180,7 +180,7 @@ function tick(now){if(!playing)return;const dt=Math.min(.1,(now-last)/1000);last
 const jump=d=>{const e=d>0?R.events.find(e=>e.t>t+.05):R.events.filter(e=>e.t<t-.05).pop();seek(e?e.t:d>0?R.seconds:0)};
 async function start(){
  D=await load();floors=await Promise.all(D.drawing.floors.map(async f=>{const img=new Image();img.src=f.image;await img.decode();return{...f,img}}));
- const[a,x,b,y]=D.final;$('title').textContent=document.title=`${a} ${x}–${y} ${b}`;if(EMBED)$('home').hidden=$('save').hidden=true;
+ const[a,x,b,y]=D.final;$('title').textContent=document.title=`${a} ${x}–${y} ${b}`;if(D.mode)$('where').title='Win chances are adjusted for matchmaking, where leads are lost more often than in professional matches.';if(EMBED)$('home').hidden=$('save').hidden=true;
  $('rounds').replaceChildren(...D.rounds.map((r,i)=>{const e=el('button','',r.n);e.style.setProperty('--c',COL[r.winner]);e.title=`${r.winner} won: ${r.reason}`;e.onclick=()=>round(i);return e}));
  $('speeds').replaceChildren(...[.5,1,2,4].map(s=>{const e=el('button','',s+'×');e.setAttribute('aria-pressed',s===1);e.onclick=()=>{speed=s;[...$('speeds').children].forEach(c=>c.setAttribute('aria-pressed',c===e))};return e}));
  $('plays').replaceChildren(...D.swings.map(s=>{const li=el('li'),e=el('button');e.append(el('span','sub',`Round ${s.round}, ${clock(s.t)}`),el('span','',s.text),change(s),...tags(D.rounds.find(r=>r.n===s.round),s.t));e.onclick=()=>{round(D.rounds.findIndex(r=>r.n===s.round),Math.max(0,s.t-4));scrollTo({top:0,behavior:'smooth'});if(!playing)play(true)};li.append(e);return li}));

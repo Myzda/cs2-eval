@@ -11,7 +11,7 @@ class HpModel:
     """A predictable model: T's share of total HP."""
     geo, match = GEO, None
 
-    def predict(self, df):
+    def predict(self, df, mode=None):
         return (df["t_hp"] / (df["t_hp"] + df["ct_hp"])).fill_nan(0.5).to_numpy()
 
 

@@ -222,7 +222,7 @@ def build(a: Analysis, parser) -> dict:
     grid = {(x["player_id"], x["round_num"]): x["wpa"] for x in a.player_rounds().iter_rows(named=True)}
     t0, s0, t1, s1 = final_score(a)
     return {
-        "version": 2, "labels": {k: list(v) for k, v in LABELS.items()}, "fps": FPS, "name": m.meta["match_name"], "map": m.meta["map_name"],
+        "version": 2, "labels": {k: list(v) for k, v in LABELS.items()}, "fps": FPS, "name": m.meta["match_name"], "map": m.meta["map_name"], "mode": m.meta.get("mode"),
         "drawing": improve(m.meta["map_name"], map_for(m.meta["map_name"], m.players)), "final": [t0, s0, t1, s1],
         "players": [{"name": p["name"], "team": p["team"], "k": p["kills"], "d": p["deaths"], "wpa": round(p["wpa"], 2),
                      "rounds": {rn: round(grid[p["player_id"], rn], 3) for rn in won if (p["player_id"], rn) in grid}}

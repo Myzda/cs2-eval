@@ -17,6 +17,10 @@ ASSETS = Path(__file__).parent / "assets"
 CATEGORICAL = ["map_name", "bomb_site"]
 NETWORK_SHARE = 2 / 3  # weight of the networks in the average, chosen on training matches
 
+# The model learned from professional matches and is too sure of itself in matchmaking, where leads
+# are lost more often. This pulls its log odds towards 50% there. See reports/matchmaking.md.
+MATCHMAKING_SLOPE = 0.82
+
 
 def logit(p):
     p = np.clip(p, 1e-6, 1 - 1e-6)
@@ -53,8 +57,10 @@ class WinProbModel:
         self.network = network
         self.match = match  # chance to win the map, see matchwin.py
 
-    def predict(self, df: pl.DataFrame, players: np.ndarray | None = None) -> np.ndarray:
-        """P(T wins the round) for each row. players: the ten players of each row, if not a column of df."""
+    def predict(self, df: pl.DataFrame, players: np.ndarray | None = None,
+                mode: str | None = None) -> np.ndarray:
+        """P(T wins the round) for each row. players: the ten players of each row, if not a column of df.
+        mode: "Premier" or "Competitive" for Valve matchmaking, see demo.py."""
         if df.height == 0:
             return np.empty(0)
         p = self.booster.predict(encode(df, self.categories))
@@ -62,6 +68,8 @@ class WinProbModel:
             p = blend(p, self.network.logit(df, players))
         if self.platt:
             p = sigmoid(self.platt[0] * logit(p) + self.platt[1])
+        if mode:
+            p = sigmoid(MATCHMAKING_SLOPE * logit(p))
         return p
 
     def save(self, folder: Path = ASSETS) -> None:

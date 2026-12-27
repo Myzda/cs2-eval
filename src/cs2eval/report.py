@@ -264,7 +264,7 @@ def to_html(a: Analysis) -> str:
         vals = [grid.get((p["player_id"], r["round_num"]), 0.0) for r in rounds]
         heat += f"<tr><td class=l>{esc(p['name'])}</td>" + "".join(
             f"<td style='{_tint(v)}'>{points(v)}</td>" for v in vals) + "</tr>"
-    sub = " \u00b7 ".join(esc(x) for x in (m["map_name"], m.get("event"), m.get("date")) if x)
+    sub = " \u00b7 ".join(esc(x) for x in (m["map_name"], m.get("mode") and f"{m['mode']}, win chances adjusted for matchmaking", m.get("event"), m.get("date")) if x)
     blob = json.dumps(data).replace("<", "\\u003c")
     title = f"{esc(t0)} {s0}\u2013{s1} {esc(t1)}"
     return f"""<!DOCTYPE html><html lang=en><head><meta charset=utf-8>

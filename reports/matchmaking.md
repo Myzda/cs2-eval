@@ -1,6 +1,6 @@
 # Matchmaking test
 
-The model learned only from professional matches. These are public Valve matchmaking demos from [dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). Nothing was trained or chosen on them.
+The model learned only from professional matches. These are public Valve matchmaking demos from [dkmgaming/cs2-demos](https://huggingface.co/datasets/dkmgaming/cs2-demos). The model was not trained on them; only the correction at the end was learned from them.
 
 - Demos: 286, used: 284, Competitive: 31, Premier: 253
 - Rounds: 5,510, game states: 231,275
@@ -47,19 +47,21 @@ The model learned only from professional matches. These are public Valve matchma
 | de_anubis | 18 | 52.5% | 53.8% | 53.7% | 0.4222 |
 | de_nuke | 12 | 44.9% | 55.0% | 49.2% | 0.4567 |
 
-## Would a correction for matchmaking help?
+## The correction for matchmaking
 
-A two-number correction (slope 0.823, shift -0.050), learned on four fifths of these matches and tested on the rest, changes the log loss by -0.0039 (-0.0059 to -0.0019). A slope of 1 and a shift of 0 mean that the percentages are already right; a slope under 1 means the model is too sure.
+The tables above show the model without a correction. It is too sure of itself here, so for Premier and Competitive demos the app multiplies its log odds by 0.82, which pulls every chance a little towards 50%. The best factor on all these matches is 0.823.
 
-| The model says T wins | T won | States |
-|---|---:|---:|
-| 3.1% | 4.8% | 38,849 |
-| 14.9% | 18.1% | 17,446 |
-| 25.0% | 26.9% | 17,861 |
-| 35.1% | 35.2% | 19,773 |
-| 45.1% | 45.5% | 21,324 |
-| 55.0% | 53.0% | 20,693 |
-| 64.9% | 61.7% | 18,531 |
-| 75.0% | 70.9% | 16,779 |
-| 85.1% | 81.4% | 17,609 |
-| 97.0% | 94.5% | 42,410 |
+To test this fairly, the factor was learned on four fifths of the matches and tried on the rest, with matches that share a person always kept together. The five factors were 0.81 to 0.84, and the log loss went from 0.4633 to 0.4595: -0.0038 (95% range -0.0054 to -0.0011). In professional matches the same factor would make it worse by 0.0033, so it is not used there. The chance of winning the map uses the corrected round chance and needed no correction of its own.
+
+| T's chance, model | T's chance, corrected | T won | States |
+|---:|---:|---:|---:|
+| 3.1% | 5.1% | 4.8% | 38,849 |
+| 14.9% | 19.3% | 18.1% | 17,446 |
+| 25.0% | 28.9% | 26.9% | 17,861 |
+| 35.1% | 37.6% | 35.2% | 19,773 |
+| 45.1% | 45.9% | 45.5% | 21,324 |
+| 55.0% | 54.1% | 53.0% | 20,693 |
+| 64.9% | 62.4% | 61.7% | 18,531 |
+| 75.0% | 71.1% | 70.9% | 16,779 |
+| 85.1% | 80.7% | 81.4% | 17,609 |
+| 97.0% | 95.1% | 94.5% | 42,410 |

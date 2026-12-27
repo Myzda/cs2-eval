@@ -140,7 +140,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
         at += sum(1 + (s.before is not None) for s in steps)
         ends.append((at - 1, 1.0 if r["winner"] == "T" else 0.0))
     df = pl.DataFrame(states, schema=schema, strict=False)
-    wp = [p if d is None else d for p, d in zip(model.predict(df).tolist(), fixed)]
+    wp = [p if d is None else d for p, d in zip(model.predict(df, mode=match.meta.get("mode")).tolist(), fixed)]
     if model.match is not None and df.height:
         map_wp = model.match.predict(df, wp).tolist()
         map_end = iter(model.match.predict(df[[i for i, _ in ends]], [o for _, o in ends]).tolist())

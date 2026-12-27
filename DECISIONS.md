@@ -42,6 +42,7 @@ One line of reasoning each.
 - **The networks have no monotone constraints.** In 60 training matches, 0.06% of kills cost the killer's side more than a point.
 - **Monotone constraints** (LightGBM) on players, HP, armor, equipment, weapons and grenades. Without them noise can make a kill look bad for the killer. Cross-validated cost is in reports/model.md.
 - **Platt scaling only if it helps** on training matches the model had not seen. Isotonic was rejected because its flat steps would give many events exactly zero WPA.
+- **Matchmaking gets a correction of one number.** For demos that say they are Premier or Competitive, the log odds are multiplied by 0.82 (`MATCHMAKING_SLOPE`), learned on 284 matchmaking matches. More detailed corrections were not clearly better. Run `scripts/test_matchmaking.py` and `scripts/report_matchmaking.py` again after retraining, because a new model may need another number.
 
 ## Match-winning model
 - **The score's value is worked out exactly** from each map's T win rate (first to 13, overtime in blocks of six), then adjusted by the round model and the economy. A free-form model on the same inputs is compared in reports/match_model.md.

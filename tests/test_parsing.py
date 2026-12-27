@@ -106,3 +106,11 @@ def test_drop_rules():
     assert drop_reason(ok, 5, 5, False, 5, 5) == "knife"
     assert drop_reason({**ok, "winner": None}, 5, 5, False, 0, 0) == "no_winner"
     assert drop_reason({**ok, "reason": "exploded"}, 5, 5, False, 0, 0) == "missing_plant"
+
+
+def test_matchmaking_is_recognised():
+    from cs2eval.demo import _mode
+    snaps = lambda kind: {1: [{"comp_rank_type": kind}] * 9 + [{}]}
+    assert _mode(snaps(11)) == "Premier" and _mode(snaps(12)) == "Competitive"
+    assert _mode(snaps(11.0)) == "Premier"
+    assert _mode(snaps(-1)) is None and _mode(snaps(float("nan"))) is None and _mode({}) is None
