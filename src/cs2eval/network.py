@@ -53,7 +53,8 @@ def _train(x: np.ndarray | Path, y: np.ndarray, seed: int) -> list[np.ndarray]:
     from torch import nn
     torch.set_num_threads(1)
     torch.manual_seed(seed)
-    x = np.load(x) if isinstance(x, Path) else x
+    # Mapped, not loaded: training processes that use the same file then share its memory.
+    x = np.load(x, mmap_mode="c") if isinstance(x, Path) else x
     layers, width = [], x.shape[1]
     for h in HIDDEN:
         layers += [nn.Linear(width, h), nn.SiLU(), nn.Dropout(DROPOUT)]
