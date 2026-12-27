@@ -30,7 +30,7 @@ You don't need Python or anything else beforehand. Click **Code**, then **Downlo
 
 This sets everything up, starts the website and opens it in your browser. After that, start it with **CS2 Eval** on your desktop (on Linux: in the applications menu). Close its window to stop it. To update, download the ZIP again and repeat the steps.
 
-Everything is in one folder, about 700 MB: `%LOCALAPPDATA%\cs2-eval` on Windows, `~/.local/share/cs2-eval` on a Mac or Linux. To uninstall, delete it and the shortcut.
+Everything is in one folder, about 800 MB: `%LOCALAPPDATA%\cs2-eval` on Windows, `~/.local/share/cs2-eval` on a Mac or Linux. To uninstall, delete it and the shortcut.
 
 <details>
 <summary>One line instead of the ZIP (only works while this repository is public)</summary>

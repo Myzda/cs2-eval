@@ -61,6 +61,8 @@ One line of reasoning each.
 - **A defuse is labelled once, when it lands,** for everything it added since it began. An abandoned defuse earns no label.
 
 ## Report and app
+- **The installers bring their own Python** (through `uv`, pinned by checksum) and keep everything in one folder, so nothing else on the computer changes. GitHub tests them on Windows, Mac and Linux whenever they change.
+- **The app reads the trees itself** (`trees.py`), because LightGBM needs extra software on a Mac. The answers are the same to 15 digits.
 - **The HTML report embeds plotly.js** (about 5 MB) so it opens offline.
 - **The replay prefers Valve's own radar images** and falls back to maps drawn from player movement. Valve's images are downloaded to the user's cache from a pinned, checksummed package and are never in this repository. `CS2EVAL_DRAWN_MAPS=1` turns them off.
 - **The sample in `samples/` is one parsed test-set match**, so the README steps and tests work without downloading data.
