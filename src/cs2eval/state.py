@@ -3,12 +3,14 @@ every event. The dataset and the WPA code both use this, so they cannot drift ap
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterator
 
 from .context import CONTEXT, GROUPS, Context, round_feeds, with_looks
 from .geometry import Geometry
+from .players import describe
 from .tables import Match
 
 SIDES = ("t", "ct")
@@ -27,6 +29,7 @@ BASE = [
 KEPT = ("trading", "positioning")  # the groups in context.py that earned their place, see reports/features.md
 FEATURES = BASE + [f for g in KEPT for f in GROUPS[g]]
 ALL_FEATURES = BASE + CONTEXT
+PLAYERS = "players"  # next to the features: the ten players one by one, see players.py
 NEAR = 1200.0  # game units of walking, about 5 seconds
 BOMB_WEAPONS = {"c4", "planted_c4"}
 BOMB_SECONDS = 40
@@ -61,6 +64,7 @@ class _Round:
         self.defused = False
         self.defuse: tuple[str, float] | None = None  # player, tick when it will be done
         self.bomb_pos: tuple | None = None
+        self.speed: dict[str, float] = {}  # distance covered since the last snapshot
         self.damage: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
 
     def snapshot(self, rows: list[dict]) -> None:
@@ -74,6 +78,8 @@ class _Round:
                 if not p["alive"]:
                     new = old
             self.players[p["player_id"]] = new
+            if old:
+                self.speed[p["player_id"]] = min(400.0, math.dist(*((q["x"], q["y"], q["z"]) for q in (old, new)))) / 125
             if new["alive"] and new["has_bomb"] and self.plant_tick is None:
                 self.bomb_pos = (new["x"], new["y"], new["z"])
         self.context.snapshot(rows[0]["tick"], self.players)
@@ -123,7 +129,8 @@ class _Round:
             for site, d in self.geo.distances(self.map_name, *self.bomb_pos).items():
                 f[f"bomb_dist_{site.lower()}"] = d
         f |= self.context.features(tick, self.players, self.bomb_pos, planted)
-        return f | {"t_score": self.r["t_score"] or 0, "ct_score": self.r["ct_score"] or 0}
+        return f | {"t_score": self.r["t_score"] or 0, "ct_score": self.r["ct_score"] or 0,
+                    PLAYERS: describe(self, tick)}
 
     def decided(self) -> float | None:
         if self.defused:

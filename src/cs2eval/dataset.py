@@ -8,13 +8,15 @@ from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 from .context import Duels, Sight, duel_counts, visits
 from .geometry import Geometry, match_moves
 from .matchwin import t_team_won
 from .model import ASSETS
-from .state import ALL_FEATURES, LOADOUT, replay
+from .players import DTYPE, SHAPE
+from .state import ALL_FEATURES, LOADOUT, PLAYERS, replay
 from .tables import Match
 
 HOLDOUT = 0.2  # newest share of the training matches, used to choose features
@@ -25,6 +27,7 @@ STATE_SCHEMA = {
     "t_match_win": pl.Int8, "t_score": pl.Int32, "ct_score": pl.Int32,  # for the match model
     **{f: pl.String if f in ("map_name", "bomb_site")
        else pl.Int32 if f in WHOLE else pl.Float32 for f in ALL_FEATURES},
+    PLAYERS: pl.Binary,
 }
 
 
@@ -42,6 +45,11 @@ def match_states(match: Match, geo: Geometry, split: str = "") -> pl.DataFrame:
                              "t_match_win": won.get(r["round_num"]),
                              **s.after})
     return pl.DataFrame(rows, schema=STATE_SCHEMA)
+
+
+def load_players(data: Path) -> np.ndarray:
+    """[state, player, feature] for every row of states.parquet, read from disk only when used."""
+    return np.memmap(data / "players.bin", DTYPE, "r").reshape(-1, *SHAPE)
 
 
 def _moves(folder: Path):
@@ -121,7 +129,13 @@ def main() -> None:
         geo.duels = Duels(sum(m[3] for m in train[:int(len(train) * (1 - HOLDOUT))]))
         ASSETS.mkdir(exist_ok=True)
         geo.save(ASSETS / "geometry.parquet")
-        df = pl.concat(list(ex.map(_states, jobs, chunksize=4)))
+        # The players are too large to keep in memory for all maps, so they get a file of their own.
+        states = []
+        with open(a.data / "players.bin", "wb") as f:
+            for part in ex.map(_states, jobs, chunksize=4):
+                f.write(b"".join(part[PLAYERS].to_list()))
+                states.append(part.drop(PLAYERS))
+        df = pl.concat(states)
     dropped: dict[str, int] = {}
     for *_, d in moves:
         for k, v in d.items():

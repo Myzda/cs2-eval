@@ -11,7 +11,7 @@ import pytest
 from cs2eval.context import CONTEXT, GROUPS, Duels, Sight, round_type
 from cs2eval.geometry import Geometry
 from cs2eval.matchwin import MatchModel, after, map_winner, t_team_won, value
-from cs2eval.state import ALL_FEATURES, replay
+from cs2eval.state import ALL_FEATURES, PLAYERS, replay
 from fakes import CT_IDS, GEO, T_IDS, kill, snapshot, tiny_match
 
 
@@ -56,13 +56,13 @@ def test_nothing_from_the_future(match, model):
         got = [(s.before, s.after) for _, st in replay(m, geo) for s in st if (s.tick, s.kind) == (t, kind)]
         for a, b in zip(full[rn, t, kind], got, strict=True):
             for x, y in zip(a, b):
-                assert x is None or not [f for f in ALL_FEATURES if not same(x[f], y[f])]
+                assert x is None or not [f for f in [*ALL_FEATURES, PLAYERS] if not same(x[f], y[f])]
 
 
 def test_training_and_analysis_see_the_same_states(match, model):
     one = dataclasses.replace(match, rounds=match.rounds.filter(pl.col("round_num") == 8))
     a, b = ([s.after for _, st in replay(one, model.geo, befores=x) for s in st] for x in (True, False))
-    assert len(a) == len(b) and all(same(x[f], y[f]) for x, y in zip(a, b) for f in ALL_FEATURES)
+    assert len(a) == len(b) and all(same(x[f], y[f]) for x, y in zip(a, b) for f in [*ALL_FEATURES, PLAYERS])
 
 
 def test_crossfire_flank_and_view():

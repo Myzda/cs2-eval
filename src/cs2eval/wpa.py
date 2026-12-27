@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import polars as pl
 
 from .model import WinProbModel
-from .state import BOMB_KINDS, FEATURES, SAMPLE_SECONDS, replay
+from .state import BOMB_KINDS, FEATURES, PLAYERS, SAMPLE_SECONDS, replay
 from .tables import Match
 
 MATCH_COLUMNS = ["map_name", "t_score", "ct_score", "t_power_win", "t_power_lose", "ct_power_win", "ct_power_lose"]
@@ -133,6 +133,7 @@ def analyze(match: Match, model: WinProbModel, every: float = SAMPLE_SECONDS) ->
             fixed.append(s.decided_after)
     columns = [*FEATURES, *(c for c in MATCH_COLUMNS if c not in FEATURES)]
     schema = {f: pl.String if f in ("map_name", "bomb_site") else pl.Float64 for f in columns}
+    schema[PLAYERS] = pl.Binary
     # At the end of a round its last state is looked at once more, now with the result known.
     ends, at = [], 0
     for r, steps in replayed:

@@ -18,14 +18,15 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from .context import DIRECTION
+from .dataset import load_players
 from .geometry import Geometry
 from .matchwin import MatchModel
 from .model import ASSETS, CATEGORICAL, WinProbModel, blend, encode, logit, sigmoid
 from .network import Network
 from .state import FEATURES, LOADOUT
 
-USED = "LightGBM and network averaged (used)"
-NETWORKS = 3  # networks averaged in the shipped model
+USED = "LightGBM and networks averaged (used)"
+FOLDS = 5  # networks averaged in the shipped model, each trained without a different fifth of the matches
 NUMERIC = [f for f in FEATURES if f not in CATEGORICAL]
 # More of these can only help the side that has them, so WP must not move the other way.
 # Without this, noise can make a kill look bad for the killer.
@@ -46,14 +47,6 @@ def matrix(df: pl.DataFrame, cats: dict) -> np.ndarray:
     """encode() in half the memory. The states are stored with this precision, so nothing is lost."""
     step = 200_000
     return np.concatenate([encode(df[i:i + step], cats).astype(np.float32) for i in range(0, max(len(df), 1), step)])
-
-
-def newest_matches(df: pl.DataFrame, share: float) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """(older, newest share) by HLTV match id, which grows over time. Matches stay whole."""
-    ids = sorted(df["match_id"].unique(), key=int)
-    new = pl.Series(ids[int(len(ids) * (1 - share)):], dtype=pl.String).implode()
-    is_new = pl.col("match_id").is_in(new)
-    return df.filter(~is_new), df.filter(is_new)
 
 
 def params(cfg: dict, monotone: bool = True) -> dict:
@@ -130,17 +123,13 @@ def calibration_plot(y, preds: dict, path: Path) -> None:
     fig.write_image(path, scale=2)
 
 
-def out_of_fold(train: pl.DataFrame, x, cats: dict, cfg: dict, trees: int) -> tuple[np.ndarray, np.ndarray]:
-    """Trees' predictions and the network's log odds for every training state, from models that
-    did not see the match."""
-    y = train["t_win"].to_numpy().astype(float)
-    folds = list(GroupKFold(5, shuffle=True, random_state=7).split(x, y, train["match_id"].to_numpy()))
-    p, z = np.empty(len(y)), np.empty(len(y))
-    for tr, va in folds:
-        p[va] = lgb.train(params(cfg), dataset(x[tr], y[tr]), trees).predict(x[va])
-    for (_, va), net in zip(folds, Network.fit_many(train, [tr for tr, _ in folds], cats)):
-        z[va] = net.logit(train[va])
-    return p, z
+def out_of_fold(x, y, part: np.ndarray, cfg: dict, trees: int) -> np.ndarray:
+    """Trees' predictions for every training state, from trees that did not see the match."""
+    p = np.empty(len(y))
+    for k in range(FOLDS):
+        out = part == k
+        p[out] = lgb.train(params(cfg), dataset(x[~out], y[~out]), trees).predict(x[out])
+    return p
 
 
 def fit_match_model(train: pl.DataFrame, test: pl.DataFrame, p: np.ndarray, p_test: np.ndarray,
@@ -223,7 +212,9 @@ def main() -> None:
     ap.add_argument("--data", type=Path, default=Path("data"))
     ap.add_argument("--reports", type=Path, default=Path("reports"))
     a = ap.parse_args()
-    df = pl.read_parquet(a.data / "states.parquet", columns=COLUMNS)
+    df = pl.read_parquet(a.data / "states.parquet", columns=COLUMNS).with_row_index("row")
+    players = load_players(a.data)
+    assert len(players) == len(df)
     geo = Geometry.load(ASSETS / "geometry.parquet")
     train, test, earlier = (df.filter(pl.col("split") == s) for s in ("train", "newest", "test"))
     del df
@@ -259,44 +250,48 @@ def main() -> None:
     best_loss, best_rounds, best = min(cv, key=lambda t: t[0])
     free_loss, _ = cross_validate(xtr, ytr, groups, best, monotone=False)
 
-    # Calibration check on the newest 15% of training matches, which this model has not seen.
-    fit, held = newest_matches(train, 0.15)
-    del some
-    early = lgb.train(params(best), dataset(matrix(fit, cats), fit["t_win"].to_numpy()), best_rounds)
-    p_held = blend(early.predict(matrix(held, cats)), Network.fit(fit, cats).logit(held))
-    y_held = held["t_win"].to_numpy().astype(float)
-    ids = held["match_id"].to_numpy()
-    p_cal = np.empty_like(p_held)
-    for tr, va in GroupKFold(5, shuffle=True, random_state=7).split(p_held, y_held, ids):
-        k, b = fit_platt(p_held[tr], y_held[tr])
-        p_cal[va] = sigmoid(k * logit(p_held[va]) + b)
-    raw_ll, cal_ll = log_loss(y_held, p_held), log_loss(y_held, p_cal)
-    use_platt = cal_ll < raw_ll - 0.0005
-    platt = fit_platt(p_held, y_held) if use_platt else None
+    part = np.empty(len(ytr), int)
+    for k, (_, va) in enumerate(GroupKFold(FOLDS, shuffle=True, random_state=7).split(xtr, ytr, groups)):
+        part[va] = k
     booster = lgb.train(params(best), dataset(xtr, ytr), best_rounds)
-    network = Network.fit(train, cats, seeds=NETWORKS)
+    t_cv = out_of_fold(xtr, ytr, part, best, best_rounds)
+    del xtr
+    network = Network.fit(train, players, train["row"].to_numpy(), part, cats, keep=a.data)
+    z_cv = np.empty(len(ytr))
+    for k in range(FOLDS):
+        out = np.flatnonzero(part == k)
+        judge = Network(network.inputs, [network.nets[k]])
+        z_cv[out] = judge.logit(train[out], players[train["row"].to_numpy()[out]])
+    b_cv = blend(t_cv, z_cv)
+    cv_gain = match_bootstrap(train, ytr, t_cv, b_cv)["log_loss"]
+
+    # Would a calibration step help? Judged on matches that neither the model nor the step has seen.
+    b_cal = np.empty_like(b_cv)
+    for k in range(FOLDS):
+        slope, shift = fit_platt(b_cv[part != k], ytr[part != k])
+        b_cal[part == k] = sigmoid(slope * logit(b_cv[part == k]) + shift)
+    raw_ll, cal_ll = log_loss(ytr, b_cv), log_loss(ytr, b_cal)
+    platt = fit_platt(b_cv, ytr) if cal_ll < raw_ll - 0.0005 else None
 
     model = WinProbModel(booster, cats, geo, platt, {
         "trained_on": "professional CS2 matches", "train_matches": train["match_id"].n_unique(),
         "train_maps": train["map_id"].n_unique(), "test_from": test["match_id"].min(),
-        "params": best, "trees": best_rounds, "networks": NETWORKS}, network=network)
-    p, p_trees, p_net = model.predict(test), booster.predict(xte), sigmoid(network.logit(test))
+        "params": best, "trees": best_rounds, "networks": FOLDS}, network=network)
+    of = lambda d: players[d["row"].to_numpy()]
+    p, p_trees, p_net = model.predict(test, of(test)), booster.predict(xte), sigmoid(network.logit(test, of(test)))
     res = {"Map T win rate": scores(yte, p_map), "Logistic regression": scores(yte, p_lr),
-           "LightGBM alone": scores(yte, p_trees), "Neural network alone": scores(yte, p_net),
-           "LightGBM and network averaged (used)": scores(yte, p)}
+           "LightGBM alone": scores(yte, p_trees), "Networks alone": scores(yte, p_net),
+           USED: scores(yte, p)}
     diffs = {"map T win rate": match_bootstrap(test, yte, p_map, p),
              "logistic regression": match_bootstrap(test, yte, p_lr, p),
              "LightGBM alone": match_bootstrap(test, yte, p_trees, p)}
     y_old, old = earlier["t_win"].to_numpy().astype(float), {}
     if len(y_old):
-        t, z = booster.predict(matrix(earlier, cats)), network.logit(earlier)
-        old = {"LightGBM alone": scores(y_old, t), "Neural network alone": scores(y_old, sigmoid(z)),
-               "LightGBM and network averaged (used)": scores(y_old, model.predict(earlier))}
+        t, z = booster.predict(matrix(earlier, cats)), network.logit(earlier, of(earlier))
+        old = {"LightGBM alone": scores(y_old, t), "Networks alone": scores(y_old, sigmoid(z)),
+               USED: scores(y_old, model.predict(earlier, of(earlier)))}
     model.info["test"] = {k: round(v, 4) for k, v in res[USED].items()}
     model.save(ASSETS)
-    t_cv, z_cv = out_of_fold(train, xtr, cats, best, best_rounds)
-    b_cv = blend(t_cv, z_cv)
-    cv_gain = match_bootstrap(train, ytr, t_cv, b_cv)["log_loss"]
     fit_match_model(train, test, b_cv, p, a.reports / "match_model.md").save(ASSETS)
     calibration_plot(yte, {"model": p, "logistic regression": p_lr},
                      a.reports / "figures/calibration.png")
@@ -329,15 +324,14 @@ def main() -> None:
         out += [f"| {k} | {v['log_loss']:.4f} | {v['brier']:.4f} | {v['auc']:.4f} | {v['ece']:.4f} |"
                 for k, v in old.items()]
     out += ["", "## Calibration", "", "![Calibration](figures/calibration.png)", "",
-            f"On the newest 15% of training matches, log loss was {raw_ll:.4f} uncalibrated and "
+            f"On training matches the model had not seen, log loss was {raw_ll:.4f} uncalibrated and "
             f"{cal_ll:.4f} with cross-validated Platt scaling. "
-            + ("Platt scaling is used." if use_platt else
-               "That is not a useful gain, so no calibration step is used and the final model is "
-               "refitted on all training matches."),
-            "", "## The neural network", "",
-            f"Averaging LightGBM with a small neural network was decided on training matches only, by five-fold "
-            f"cross-validation: log loss {log_loss(ytr, t_cv):.4f} for LightGBM, {log_loss(ytr, sigmoid(z_cv)):.4f} for the "
-            f"network and {log_loss(ytr, b_cv):.4f} for the average. That is {f(cv_gain)} against LightGBM.",
+            + ("Platt scaling is used." if platt else
+               "That is not a useful gain, so no calibration step is used."),
+            "", "## The networks", "",
+            f"The networks see the ten players one by one: where each stands, looks and what they carry. Averaging them "
+            f"with LightGBM was decided on training matches only, by five-fold cross-validation: log loss {log_loss(ytr, t_cv):.4f} for LightGBM, {log_loss(ytr, sigmoid(z_cv)):.4f} for the "
+            f"networks and {log_loss(ytr, b_cv):.4f} for the average. That is {f(cv_gain)} against LightGBM.",
             "", "## Tuning LightGBM", "", "Four-fold cross-validation on the training set, grouped by match.", "",
             "| Leaves | Min rows per leaf | Trees | CV log loss |", "|---:|---:|---:|---:|"]
     out += [f"| {c['num_leaves']} | {c['min_child_samples']} | {r} | {l:.4f}"

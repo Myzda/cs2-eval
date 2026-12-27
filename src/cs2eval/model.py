@@ -1,4 +1,4 @@
-"""The shipped win-probability model: LightGBM averaged with a small neural network."""
+"""The shipped win-probability model: LightGBM averaged with neural networks."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from .state import FEATURES
 
 ASSETS = Path(__file__).parent / "assets"
 CATEGORICAL = ["map_name", "bomb_site"]
+NETWORK_SHARE = 2 / 3  # weight of the networks in the average, chosen on training matches
 
 
 def logit(p):
@@ -27,7 +28,7 @@ def sigmoid(z):
 
 
 def blend(p_trees: np.ndarray, network_logit: np.ndarray) -> np.ndarray:
-    return sigmoid((logit(p_trees) + network_logit) / 2)
+    return sigmoid((1 - NETWORK_SHARE) * logit(p_trees) + NETWORK_SHARE * network_logit)
 
 
 def encode(df: pl.DataFrame, categories: dict[str, list[str]]) -> np.ndarray:
@@ -51,13 +52,13 @@ class WinProbModel:
         self.network = network
         self.match = match  # chance to win the map, see matchwin.py
 
-    def predict(self, df: pl.DataFrame) -> np.ndarray:
-        """P(T wins the round) for each row."""
+    def predict(self, df: pl.DataFrame, players: np.ndarray | None = None) -> np.ndarray:
+        """P(T wins the round) for each row. players: the ten players of each row, if not a column of df."""
         if df.height == 0:
             return np.empty(0)
         p = self.booster.predict(encode(df, self.categories))
         if self.network:
-            p = blend(p, self.network.logit(df))
+            p = blend(p, self.network.logit(df, players))
         if self.platt:
             p = sigmoid(self.platt[0] * logit(p) + self.platt[1])
         return p

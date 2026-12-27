@@ -6,7 +6,6 @@ import pytest
 from cs2eval.dataset import match_states
 from cs2eval.state import replay
 from cs2eval.geometry import Geometry, match_moves
-from cs2eval.train import newest_matches
 from fakes import CT_IDS, GEO, T_IDS, bomb, damage, kill, snapshot, tiny_match
 
 
@@ -116,10 +115,3 @@ def test_real_map_geometry(model, tmp_path):
             assert min(d.get(site, 1e9) for d in cells.values()) == 0
     model.geo.save(tmp_path / "g.parquet")
     assert Geometry.load(tmp_path / "g.parquet").maps == maps
-
-
-def test_newest_matches_are_held_out_whole():
-    df = pl.DataFrame({"match_id": [str(2391000 + i // 3) for i in range(60)]})
-    old, new = newest_matches(df, 0.2)
-    assert old.height == 48 and new.height == 12
-    assert old["match_id"].cast(int).max() < new["match_id"].cast(int).min()
